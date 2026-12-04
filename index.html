@@ -55,8 +55,8 @@ window.addEventListener('unhandledrejection',function(e){var el=document.getElem
 
 (function(){
   const tracks=[
-    {title:'Akira Yamaoka — No One Loves You',url:'music1.mp3'},
-    {title:'Jesper Kyd — Fast Ambience (Hitman 2 OST)',url:'music2.mp3'}
+    {title:'Neural Project Track 1',url:'music1.mp3'},
+    {title:'Neural Project Track 2',url:'music2.mp3'}
   ];
   const audio=new Audio();audio.preload='auto';
   const pp=document.querySelector('#pp'),prev=document.querySelector('#prev'),next=document.querySelector('#next');
@@ -207,7 +207,7 @@ function buildHeadGeometry(root,RES){
   const nv=sx.length;
   const pos=new Float32Array(nv*3);
   for(let i=0;i<nv;i++){pos[i*3]=sx[i]/cnt[i];pos[i*3+1]=sy[i]/cnt[i];pos[i*3+2]=sz[i]/cnt[i];}
-  return {pos,index:new Uint32Array(tri),cell};
+  return {pos,index:new Uint32Array(tri),cell,origin:bb.min.clone(),dims:[nx,ny,nz]};
 }
 
 /* ---------- чистка меша: убираем палки, рамки и обрывки ---------- */
@@ -227,7 +227,36 @@ function keepLargestComponent(pos,tris){
   for(let t=0;t<tris.length;t+=3)if(find(tris[t])===best)out.push(tris[t],tris[t+1],tris[t+2]);
   return out;
 }
-function cleanMesh(pos,index,cell){
+function thinFilter(pos,tris,cell,o,dims){
+  // «нитки» и тонкие палки: у них почти нет соседних занятых ячеек, у кожи — много
+  const [nx,ny,nz]=dims,nv=pos.length/3;
+  const occ=new Uint8Array(nx*ny*nz),used=new Uint8Array(nv);
+  const ix=new Int32Array(nv),iy=new Int32Array(nv),iz=new Int32Array(nv);
+  for(let t=0;t<tris.length;t++)used[tris[t]]=1;
+  const cl=(v,m)=>v<0?0:(v>m-1?m-1:v);
+  for(let v=0;v<nv;v++){
+    if(!used[v])continue;
+    ix[v]=cl(((pos[v*3]-o.x)/cell)|0,nx);iy[v]=cl(((pos[v*3+1]-o.y)/cell)|0,ny);iz[v]=cl(((pos[v*3+2]-o.z)/cell)|0,nz);
+    occ[ix[v]+nx*(iy[v]+ny*iz[v])]=1;
+  }
+  const thinV=new Uint8Array(nv);
+  for(let v=0;v<nv;v++){
+    if(!used[v])continue;
+    let c=0;
+    for(let dz=-1;dz<=1;dz++){const z=iz[v]+dz;if(z<0||z>=nz)continue;
+      for(let dy=-1;dy<=1;dy++){const y=iy[v]+dy;if(y<0||y>=ny)continue;
+        for(let dx=-1;dx<=1;dx++){const x=ix[v]+dx;if(x<0||x>=nx)continue;c+=occ[x+nx*(y+ny*z)];}}}
+    if(c<=5)thinV[v]=1;
+  }
+  const out=[];
+  for(let t=0;t<tris.length;t+=3){
+    const a=tris[t],b=tris[t+1],c=tris[t+2];
+    if(thinV[a]&&thinV[b]&&thinV[c])continue;
+    out.push(a,b,c);
+  }
+  return out;
+}
+function cleanMesh(pos,index,cell,origin,dims){
   const e2=(a,b)=>{const dx=pos[a*3]-pos[b*3],dy=pos[a*3+1]-pos[b*3+1],dz=pos[a*3+2]-pos[b*3+2];return dx*dx+dy*dy+dz*dz;};
   const maxE2=(cell*3.2)*(cell*3.2);
   let tris=[];
@@ -236,6 +265,7 @@ function cleanMesh(pos,index,cell){
     if(e2(a,b)>maxE2||e2(b,c)>maxE2||e2(a,c)>maxE2)continue;   // длинные тонкие треугольники = палки
     tris.push(a,b,c);
   }
+  if(origin){tris=thinFilter(pos,tris,cell,origin,dims);tris=thinFilter(pos,tris,cell,origin,dims);}
   tris=keepLargestComponent(pos,tris);                            // оставляем только саму голову
   // срезаем всё, что торчит над макушкой (антенны, шпили)
   const ys=[];const seen=new Uint8Array(pos.length/3);
@@ -299,7 +329,7 @@ let headInfo=null;
 function setupHead(gltf){
   const built=buildHeadGeometry(gltf.scene,HEAD_RES);
   const pos=built.pos;
-  const index=cleanMesh(pos,built.index,built.cell);
+  const index=cleanMesh(pos,built.index,built.cell,built.origin,built.dims);
   const n=pos.length/3;
   const used=new Uint8Array(n);for(let i=0;i<index.length;i++)used[index[i]]=1;
   // размеры по реально оставшимся вершинам
@@ -358,10 +388,10 @@ function setupBrain(gltf){
   root.position.sub(center);
   const group=new THREE.Group();group.add(root);
   // подгоняем мозг под череп: ширина / высота / длина
-  const Wb=headInfo.W*.80,Hb=1.5*.38,Db=headInfo.D*.82;
+  const Wb=headInfo.W*.84,Hb=1.5*.46,Db=headInfo.D*.84;
   group.scale.set(Wb/size.x,Hb/size.y,Db/size.z);
-  const cyB=headInfo.top-1.5*.075-Hb/2;
-  group.position.set(0,cyB,-.015);
+  const cyB=headInfo.top-1.5*.04-Hb/2;
+  group.position.set(0,cyB,-.02);
   brainLight.position.set(0,cyB,.35);
   root.traverse(obj=>{
     if(!obj.isMesh)return;
@@ -486,14 +516,59 @@ canvas.addEventListener('dblclick',()=>{camera.up.set(0,1,0);camera.position.set
 // F — развернуть модель на 180°, если лицо смотрит не туда
 addEventListener('keydown',e=>{if(e.key==='f'||e.key==='F'||e.key==='а'||e.key==='А')assembly.rotation.y+=Math.PI;});
 
-function resize(){const w=innerWidth,h=innerHeight;camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h,false);renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.7));}
+function resize(){const w=innerWidth,h=innerHeight;camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h,false);renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.7));if(codeTex)makeCodeTex();}
 addEventListener('resize',resize,{passive:true});
+
+
+/* ---------- фон: редкая вспышка двоичного кода ---------- */
+const bgColor=new THREE.Color(0x030b27);
+const codeCv=document.createElement('canvas'),cctx=codeCv.getContext('2d');
+let codeTex=null,glitchOn=false,glitchEnd=0,glitchDraw=-1,nextGlitch=Infinity;
+function makeCodeTex(){
+  const dpr=Math.min(window.devicePixelRatio||1,1.5);
+  codeCv.width=Math.max(2,Math.ceil(innerWidth*dpr));codeCv.height=Math.max(2,Math.ceil(innerHeight*dpr));
+  if(codeTex)codeTex.dispose();
+  codeTex=new THREE.CanvasTexture(codeCv);codeTex.colorSpace=THREE.SRGBColorSpace;
+  codeTex.minFilter=THREE.LinearFilter;codeTex.generateMipmaps=false;
+  if(glitchOn){drawCode();scene.background=codeTex;}
+}
+const CODE_STYLES=['rgba(40,120,220,.35)','rgba(60,150,240,.55)','rgba(90,190,255,.8)','rgba(190,235,255,.98)'];
+function drawCode(){
+  const w=codeCv.width,h=codeCv.height,k=w/innerWidth;
+  cctx.fillStyle='#000';cctx.fillRect(0,0,w,h);
+  const fs=Math.round(15*k),cw=fs*.78,rh=fs*1.2;
+  cctx.font=fs+'px ui-monospace,Menlo,Consolas,monospace';cctx.textBaseline='top';
+  for(let st=0;st<CODE_STYLES.length;st++){
+    cctx.fillStyle=CODE_STYLES[st];
+    for(let c=0,cols=Math.ceil(w/cw);c<cols;c++){
+      for(let r=0,rows=Math.ceil(h/rh);r<rows;r++){
+        if(Math.random()>.14)continue;           // каждая ячейка достаётся одному из 4 уровней яркости
+        cctx.fillText(Math.random()<.5?'0':'1',c*cw,r*rh);
+      }
+    }
+  }
+}
+function updateGlitch(t){
+  if(!glitchOn&&t>=nextGlitch){
+    glitchOn=true;glitchEnd=t+.3;glitchDraw=-1;
+    if(!codeTex)makeCodeTex();
+    scene.background=codeTex;scene.fog.color.set(0x000000);
+  }
+  if(glitchOn){
+    if(t-glitchDraw>.06){drawCode();codeTex.needsUpdate=true;glitchDraw=t;}   // цифры перемигиваются
+    if(t>=glitchEnd){
+      glitchOn=false;scene.background=bgColor;scene.fog.color.set(0x030b27);
+      nextGlitch=t+6+Math.random()*9;
+    }
+  }
+}
 
 const clock=new THREE.Clock();
 function animate(){
   requestAnimationFrame(animate);
   const dt=Math.min(clock.getDelta(),.04),t=clock.elapsedTime;
   controls.update();
+  updateGlitch(t);
   if(headInfo){headInfo.glassU.uSweep.value=.12+.75-(.5+.5*Math.sin(t*.55))*1.45;}
   if(nodePoints)nodePoints.material.uniforms.uTime.value=t;
   if(pulsePoints&&nodeLocal.length){
@@ -547,6 +622,7 @@ const tick=()=>new Promise(r=>setTimeout(r,40));
     msg('ОБРАБОТКА МОДЕЛИ…');await tick();
     setupHead(head);
     setupBrain(brain);
+    nextGlitch=clock.elapsedTime+4;
     loading.classList.add('hidden');setTimeout(()=>loading.remove(),700);
   }catch(err){
     console.error('Neural Form load failed:',err);
