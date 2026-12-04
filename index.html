@@ -258,7 +258,7 @@ function thinFilter(pos,tris,cell,o,dims){
 }
 function cleanMesh(pos,index,cell,origin,dims){
   const e2=(a,b)=>{const dx=pos[a*3]-pos[b*3],dy=pos[a*3+1]-pos[b*3+1],dz=pos[a*3+2]-pos[b*3+2];return dx*dx+dy*dy+dz*dz;};
-  const maxE2=(cell*3.2)*(cell*3.2);
+  const maxE2=(cell*6)*(cell*6);
   let tris=[];
   for(let t=0;t<index.length;t+=3){
     const a=index[t],b=index[t+1],c=index[t+2];
@@ -287,15 +287,15 @@ function cleanMesh(pos,index,cell,origin,dims){
 
 /* ---------- голограмма: шейдеры ---------- */
 const COMMON_VERT=`
-varying vec3 vN;varying vec3 vV;varying float vY;
+varying vec3 vN;varying vec3 vV;varying float vY;varying float vX;
 void main(){
   vec4 mv=modelViewMatrix*vec4(position,1.0);
-  vN=normalize(normalMatrix*normal);vV=-mv.xyz;vY=position.y;
+  vN=normalize(normalMatrix*normal);vV=-mv.xyz;vY=position.y;vX=position.x;
   gl_Position=projectionMatrix*mv;
 }`;
 const glassFrag=`
-uniform float uBottom;uniform float uFade;uniform float uFreq;uniform float uSweep;
-varying vec3 vN;varying vec3 vV;varying float vY;
+uniform float uBottom;uniform float uFade;uniform float uFreq;uniform float uSweep;uniform float uJaw;uniform float uHalf;
+varying vec3 vN;varying vec3 vV;varying float vY;varying float vX;
 void main(){
   vec3 N=normalize(vN);vec3 V=normalize(vV);
   bool front=gl_FrontFacing;
@@ -314,8 +314,8 @@ void main(){
   gl_FragColor=vec4(col,a);
 }`;
 const wireFrag=`
-uniform float uBottom;uniform float uFade;
-varying vec3 vN;varying vec3 vV;varying float vY;
+uniform float uBottom;uniform float uFade;uniform float uJaw;uniform float uHalf;
+varying vec3 vN;varying vec3 vV;varying float vY;varying float vX;
 void main(){
   float ndv=clamp(abs(dot(normalize(vN),normalize(vV))),0.0,1.0);
   float fade=smoothstep(uBottom-uFade,uBottom,vY);
@@ -344,16 +344,17 @@ function setupHead(gltf){
   const x0=pct(band.X,.01),x1=pct(band.X,.99),z0=pct(band.Z,.01),z1=pct(band.Z,.99);
   const Ws=x1-x0,Ds=z1-z0;
   const cx=(x0+x1)/2,cz=(z0+z1)/2;
-  // плечи: ниже уровня челюсти обрезаем по ширине (там торчала нитка); голова и уши не затрагиваются
-  const jawY=ymax-.78*Hh,halfCrop=.32*Hh;
+  // «нитка» на плече: тонкий вертикальный шип у самого края плеча. Плечи расходятся по оси Z (X = «лицо вперёд»),
+  // поэтому режем именно по Z и только в зоне плеч — голова, уши и подбородок не затрагиваются.
+  const jawY=ymax-.82*Hh,halfCrop=.52*Ws;            // (нужны только для совместимости с uniform'ами)
   {
+    const yHi=ymax-.70*Hh,yLo=ymin+.05*Hh,zLim=.54*Ws;
     const kept=[];
     for(let t=0;t<index.length;t+=3){
-      const a=index[t],b=index[t+1],c=index[t+2];
       let bad=false;
-      for(const v of [a,b,c]){if(pos[v*3+1]<jawY&&Math.abs(pos[v*3]-cx)>halfCrop){bad=true;break;}}
+      for(let k=0;k<3;k++){const v=index[t+k],y=pos[v*3+1];if(y>yLo&&y<yHi&&Math.abs(pos[v*3+2]-cz)>zLim){bad=true;break;}}
       if(bad)continue;
-      kept.push(a,b,c);
+      kept.push(index[t],index[t+1],index[t+2]);
     }
     index=new Uint32Array(keepLargestComponent(pos,kept));
   }
@@ -371,7 +372,7 @@ function setupHead(gltf){
   geo.computeBoundingSphere();
 
   const top=.12+.75;
-  const uniforms=()=>({uBottom:{value:top-1.5*.99},uFade:{value:.26},uFreq:{value:36},uSweep:{value:0}});
+  const uniforms=()=>({uBottom:{value:top-1.5*1.10},uFade:{value:.30},uFreq:{value:36},uSweep:{value:0},uJaw:{value:(jawY-cy)*s+.12},uHalf:{value:halfCrop*s}});
   const glassU=uniforms();
   const glass=new THREE.Mesh(geo,new THREE.ShaderMaterial({
     uniforms:glassU,vertexShader:COMMON_VERT,fragmentShader:glassFrag,
@@ -379,7 +380,7 @@ function setupHead(gltf){
   }));
   glass.frustumCulled=false;glass.renderOrder=2;
   const wire=new THREE.Mesh(geo,new THREE.ShaderMaterial({
-    uniforms:{uBottom:glassU.uBottom,uFade:glassU.uFade},vertexShader:COMMON_VERT,fragmentShader:wireFrag,
+    uniforms:{uBottom:glassU.uBottom,uFade:glassU.uFade,uJaw:glassU.uJaw,uHalf:glassU.uHalf},vertexShader:COMMON_VERT,fragmentShader:wireFrag,
     transparent:true,depthWrite:false,wireframe:true,blending:THREE.AdditiveBlending
   }));
   wire.frustumCulled=false;wire.renderOrder=3;
@@ -406,8 +407,11 @@ function setupBrain(gltf){
   const Wb=headInfo.W*.84*K,Hb=1.5*.46*K,Db=headInfo.D*.84*K;
   group.scale.set(Wb/size.x,Hb/size.y,Db/size.z);
   const cyB=headInfo.top-1.5*.045-Hb/2;
-  group.position.set(-.028*headInfo.W,cyB,-.02);
-  brainLight.position.set(-.028*headInfo.W,cyB,.35);
+  // сдвиг мозга на 10 экранных пикселей влево (в стартовом виде камеры)
+  const pxWorld=2*camera.position.distanceTo(controls.target)*Math.tan(THREE.MathUtils.degToRad(camera.fov/2))/innerHeight;
+  const bx=-.028*headInfo.W-.023-10*pxWorld;
+  group.position.set(bx,cyB,-.02);
+  brainLight.position.set(bx,cyB,.35);
   root.traverse(obj=>{
     if(!obj.isMesh)return;
     obj.frustumCulled=false;
