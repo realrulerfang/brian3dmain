@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#030b27">
+<title>NEURAL FORM</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#030b27}
+  body{cursor:grab;user-select:none;-webkit-user-select:none}
+  body.dragging{cursor:grabbing}
+  #scene{display:block;width:100%;height:100%;touch-action:none;outline:none}
+  #loading{position:fixed;inset:0;display:grid;place-items:center;background:#030b27;color:rgba(146,207,255,.72);font:11px/1.5 ui-monospace,monospace;letter-spacing:.22em;transition:opacity .5s;pointer-events:none}
+  #loading.hidden{opacity:0}
+  #error{position:fixed;inset:auto 20px 22px;text-align:center;color:rgba(190,222,255,.72);font:11px/1.6 ui-monospace,monospace;letter-spacing:.08em;display:none;pointer-events:none}
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<div id="loading">LOADING NEURAL FORM</div>
+<div id="error">MODEL COULD NOT BE LOADED. KEEP <b>index.html</b> AND <b>model.glb</b> IN THE SAME FOLDER AND OPEN THE SITE THROUGH A WEB SERVER.</div>
+<script>window.__assetsLoaded=false;setTimeout(()=>{if(!window.__assetsLoaded){document.querySelector("#loading").classList.add("hidden");document.querySelector("#error").style.display="block";}},20000);</script>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/loaders/GLTFLoader.js';
+import { OrbitControls } from 'https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/controls/OrbitControls.js';
+import { MeshoptDecoder } from 'https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/libs/meshopt_decoder.module.js';
+
+const canvas = document.querySelector('#scene');
+const loading = document.querySelector('#loading');
+const error = document.querySelector('#error');
+
+const renderer = new THREE.WebGLRenderer({
+  canvas,
+  antialias: true,
+  alpha: false,
+  powerPreference: 'high-performance'
+});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.7));
+renderer.setSize(innerWidth, innerHeight, false);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.12;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x030b27);
+scene.fog = new THREE.FogExp2(0x030b27, 0.018);
+
+const camera = new THREE.PerspectiveCamera(36, innerWidth / innerHeight, 0.01, 120);
+camera.position.set(0.45, 0.28, 3.8);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 0, 0);
+controls.enableDamping = true;
+controls.dampingFactor = 0.045;
+controls.rotateSpeed = 0.62;
+controls.zoomSpeed = 0.82;
+controls.enablePan = false;
+controls.minDistance = 0.7;
+controls.maxDistance = 18;
+controls.minPolarAngle = 0.035;
+controls.maxPolarAngle = Math.PI - 0.035;
+controls.mouseButtons.LEFT = THREE.MOUSE.ROTATE;
+controls.mouseButtons.RIGHT = THREE.MOUSE.ROTATE;
+
+// Cool studio lighting; the GLB's original PBR materials and textures are preserved.
+scene.add(new THREE.HemisphereLight(0x9fd7ff, 0x07112f, 1.55));
+const keyLight = new THREE.DirectionalLight(0x9edbff, 2.15);
+keyLight.position.set(-2.8, 3.4, 4.8);
+scene.add(keyLight);
+const rimLight = new THREE.DirectionalLight(0x176dff, 2.0);
+rimLight.position.set(3.0, 1.0, -3.4);
+scene.add(rimLight);
+const fillLight = new THREE.PointLight(0x36aaff, 1.05, 8);
+fillLight.position.set(0, 0.35, 1.5);
+scene.add(fillLight);
+
+// Sparse blue star field, retained from the original scene.
+const starPositions = [];
+for (let i = 0; i < 260; i++) {
+  const angle = Math.random() * Math.PI * 2;
+  const radius = 5 + Math.random() * 12;
+  starPositions.push(
+    Math.cos(angle) * radius,
+    (Math.random() - 0.5) * 12,
+    Math.sin(angle) * radius - 4
+  );
+}
+const starsGeometry = new THREE.BufferGeometry();
+starsGeometry.setAttribute('position', new THREE.Float32BufferAttribute(starPositions, 3));
+const stars = new THREE.Points(
+  starsGeometry,
+  new THREE.PointsMaterial({
+    color: 0x3a8bdc,
+    size: 0.012,
+    transparent: true,
+    opacity: 0.34,
+    depthWrite: false
+  })
+);
+scene.add(stars);
+
+// The uploaded GLB uses EXT_meshopt_compression, so register its decoder before loading.
+const loader = new GLTFLoader();
+loader.setMeshoptDecoder(MeshoptDecoder);
+
+function frameModel(root) {
+  root.updateMatrixWorld(true);
+  const bounds = new THREE.Box3().setFromObject(root);
+  const size = bounds.getSize(new THREE.Vector3());
+  const center = bounds.getCenter(new THREE.Vector3());
+  const largestDimension = Math.max(size.x, size.y, size.z);
+  if (!Number.isFinite(largestDimension) || largestDimension <= 0) {
+    throw new Error('The model has invalid dimensions.');
+  }
+
+  // Normalize the incoming model while retaining its proportions and material setup.
+  const targetSize = 1.85;
+  root.scale.multiplyScalar(targetSize / largestDimension);
+  root.position.sub(center.multiplyScalar(targetSize / largestDimension));
+  root.updateMatrixWorld(true);
+
+  const fittedBounds = new THREE.Box3().setFromObject(root);
+  const sphere = fittedBounds.getBoundingSphere(new THREE.Sphere());
+  controls.target.copy(sphere.center);
+
+  const halfFov = THREE.MathUtils.degToRad(camera.fov * 0.5);
+  const distance = sphere.radius / Math.sin(halfFov) * 1.16;
+  const direction = new THREE.Vector3(0.12, 0.07, 1).normalize();
+  camera.position.copy(sphere.center).addScaledVector(direction, distance);
+  camera.near = Math.max(0.01, distance / 150);
+  camera.far = Math.max(100, distance * 20);
+  camera.updateProjectionMatrix();
+  controls.minDistance = Math.max(0.35, distance * 0.42);
+  controls.maxDistance = Math.max(8, distance * 3.5);
+  controls.update();
+}
+
+let rollPointer = null;
+let lastRollX = 0;
+canvas.addEventListener('pointerdown', event => {
+  if (event.shiftKey && event.button === 0) {
+    rollPointer = event.pointerId;
+    lastRollX = event.clientX;
+    controls.enabled = false;
+    canvas.setPointerCapture(event.pointerId);
+    document.body.classList.add('dragging');
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }
+}, true);
+canvas.addEventListener('pointermove', event => {
+  if (rollPointer !== event.pointerId) return;
+  const deltaX = event.clientX - lastRollX;
+  lastRollX = event.clientX;
+  const axis = new THREE.Vector3().subVectors(camera.position, controls.target).normalize();
+  camera.up.applyAxisAngle(axis, deltaX * 0.008);
+  camera.lookAt(controls.target);
+}, true);
+function endRoll() {
+  if (rollPointer !== null) {
+    rollPointer = null;
+    controls.enabled = true;
+    document.body.classList.remove('dragging');
+  }
+}
+canvas.addEventListener('pointerup', endRoll, true);
+canvas.addEventListener('pointercancel', endRoll, true);
+canvas.addEventListener('contextmenu', event => event.preventDefault());
+canvas.addEventListener('dblclick', () => {
+  if (!modelRoot) return;
+  camera.up.set(0, 1, 0);
+  frameModel(modelRoot);
+});
+
+function resize() {
+  const width = innerWidth;
+  const height = innerHeight;
+  camera.aspect = width / height;
+  camera.updateProjectionMatrix();
+  renderer.setSize(width, height, false);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.7));
+}
+addEventListener('resize', resize, { passive: true });
+
+let modelRoot = null;
+const clock = new THREE.Clock();
+function animate() {
+  requestAnimationFrame(animate);
+  controls.update();
+  renderer.render(scene, camera);
+}
+animate();
+
+loader.load(
+  './model.glb',
+  gltf => {
+    modelRoot = gltf.scene;
+    scene.add(modelRoot);
+    frameModel(modelRoot);
+    window.__assetsLoaded = true;
+    loading.classList.add('hidden');
+    setTimeout(() => loading.remove(), 700);
+  },
+  progress => {
+    if (progress.total > 0) {
+      const percent = Math.round((progress.loaded / progress.total) * 100);
+      loading.textContent = `LOADING NEURAL FORM ${percent}%`;
+    }
+  },
+  loadError => {
+    console.error('Neural Form model load failed:', loadError);
+    window.__assetsLoaded = true;
+    loading.classList.add('hidden');
+    error.style.display = 'block';
+  }
+);
+
+</script>
+</body>
+</html>
