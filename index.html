@@ -1,0 +1,494 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#030b27">
+<title>NEURAL FORM</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#030b27}
+  body{cursor:grab;user-select:none;-webkit-user-select:none}
+  body.dragging{cursor:grabbing}
+  #scene{display:block;width:100%;height:100%;touch-action:none;outline:none}
+  #loading{position:fixed;inset:0;display:flex;flex-direction:column;gap:18px;align-items:center;justify-content:center;background:#030b27;color:rgba(146,207,255,.78);font:11px/1.6 ui-monospace,monospace;letter-spacing:.2em;text-align:center;transition:opacity .6s;pointer-events:none;padding:20px}
+  #loading.hidden{opacity:0}
+  #pick{display:none;pointer-events:auto;cursor:pointer;border:1px dashed rgba(106,207,255,.55);padding:26px 34px;border-radius:6px;color:#9fdcff;letter-spacing:.14em;line-height:1.8}
+  #pick.drag,#pick:hover{background:rgba(54,170,255,.1)}
+  #pick input{display:none}
+  #error{position:fixed;inset:auto 20px 22px;text-align:center;color:rgba(190,222,255,.7);font:11px/1.5 ui-monospace,monospace;letter-spacing:.08em;display:none;pointer-events:none}
+
+  #player{position:fixed;left:18px;bottom:18px;display:flex;align-items:center;gap:12px;padding:9px 14px;border:1px solid rgba(106,207,255,.28);border-radius:30px;background:rgba(5,18,52,.55);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);color:rgba(170,220,255,.9);font:10px/1.3 ui-monospace,monospace;letter-spacing:.12em;cursor:default;user-select:none;z-index:5;max-width:calc(100vw - 36px)}
+  #player button{all:unset;cursor:pointer;width:26px;height:26px;display:grid;place-items:center;border-radius:50%;color:#9fdcff;font-size:13px}
+  #player button:hover{background:rgba(54,170,255,.22)}
+  #player #pp{width:32px;height:32px;border:1px solid rgba(106,207,255,.5);font-size:12px}
+  #ptitle{min-width:110px;max-width:190px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-transform:uppercase}
+  #phint{position:absolute;left:14px;bottom:100%;margin-bottom:8px;color:rgba(146,207,255,.6);white-space:nowrap;transition:opacity .5s}
+  #vol{-webkit-appearance:none;appearance:none;width:92px;height:3px;border-radius:2px;background:rgba(106,207,255,.3);outline:none;cursor:pointer}
+  #vol::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:12px;border-radius:50%;background:#7fd3ff;box-shadow:0 0 8px #36aaff;border:0}
+  #vol::-moz-range-thumb{width:12px;height:12px;border-radius:50%;background:#7fd3ff;box-shadow:0 0 8px #36aaff;border:0}
+  @media(max-width:520px){#vol{width:64px}#ptitle{min-width:70px;max-width:100px}}
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<div id="loading">
+  <div id="msg">ЗАГРУЗКА</div>
+  <label id="pick">ПЕРЕТАЩИТЕ СЮДА ФАЙЛ ГОЛОВЫ .GLB<br>ИЛИ НАЖМИТЕ, ЧТОБЫ ВЫБРАТЬ<input id="file" type="file" accept=".glb,.gltf"></label>
+</div>
+<div id="error"></div>
+<div id="player">
+  <div id="phint">НАЖМИТЕ В ЛЮБОМ МЕСТЕ — ВКЛЮЧИТЬ МУЗЫКУ</div>
+  <button id="prev" title="Предыдущий">&#9198;</button>
+  <button id="pp" title="Пауза / играть">&#9654;</button>
+  <button id="next" title="Следующий">&#9197;</button>
+  <span id="ptitle">—</span>
+  <span title="Громкость">&#128266;</span>
+  <input id="vol" type="range" min="0" max="1" step="0.01" value="0.5" aria-label="Громкость">
+</div>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js';
+import { GLTFLoader } from 'https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/loaders/GLTFLoader.js';
+import { OrbitControls } from 'https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/controls/OrbitControls.js';
+import { MeshoptDecoder } from 'https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/libs/meshopt_decoder.module.js';
+
+/* ---------- настройки ---------- */
+// Файл головы: положите его рядом с index.html под именем head.glb,
+// либо откройте страницу как index.html?head=ССЫЛКА_НА_GLB. Если файл не найден — появится окно выбора файла.
+const params=new URLSearchParams(location.search);
+const HEAD_URL=params.get('head')||'head.glb';
+const BRAIN_URL='https://cdn.mint.gg/owned-artifacts/3d9baedfa0048146c5822d10afe9e1b92935e15fc7d230970c889ad32eab848c'; // мозг из index (4)
+const HEAD_RES=190;      // детальность упрощённой головы (клеток по самой длинной стороне)
+const SYNAPSES=1700;     // число синапсов
+
+const canvas=document.querySelector('#scene');
+const loading=document.querySelector('#loading');
+const msgEl=document.querySelector('#msg');
+const pickEl=document.querySelector('#pick');
+const fileEl=document.querySelector('#file');
+const errorEl=document.querySelector('#error');
+const msg=t=>{msgEl.textContent=t;};
+
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.7));
+renderer.setSize(innerWidth,innerHeight,false);
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure=1.16;
+
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x030b27);
+scene.fog=new THREE.FogExp2(0x030b27,.035);
+const camera=new THREE.PerspectiveCamera(34,innerWidth/innerHeight,.08,80);
+camera.position.set(.58,.47,3.25);
+const controls=new OrbitControls(camera,renderer.domElement);
+controls.target.set(0,.12,0);
+controls.enableDamping=true;
+controls.dampingFactor=.045;
+controls.rotateSpeed=.62;
+controls.zoomSpeed=.82;
+controls.enablePan=false;
+controls.minDistance=1.2;
+controls.maxDistance=7.5;
+controls.minPolarAngle=.035;
+controls.maxPolarAngle=Math.PI-.035;
+controls.mouseButtons.LEFT=THREE.MOUSE.ROTATE;
+controls.mouseButtons.RIGHT=THREE.MOUSE.ROTATE;
+controls.update();
+
+scene.add(new THREE.HemisphereLight(0x9fd7ff,0x07112f,1.6));
+const key=new THREE.DirectionalLight(0x9edbff,2.25);key.position.set(-2.8,3.4,4.8);scene.add(key);
+const rim=new THREE.DirectionalLight(0x176dff,2.1);rim.position.set(3.0,1.0,-3.4);scene.add(rim);
+const brainLight=new THREE.PointLight(0x36aaff,1.6,5);scene.add(brainLight);
+
+const assembly=new THREE.Group();scene.add(assembly);
+
+const loader=new GLTFLoader();
+loader.setMeshoptDecoder(MeshoptDecoder);
+const loadURL=url=>new Promise((res,rej)=>loader.load(url,res,undefined,rej));
+const parseBuffer=buf=>new Promise((res,rej)=>loader.parse(buf,'',res,rej));
+
+/* ---------- упрощение тяжёлой модели (≈2.5 млн вершин) в лёгкую сетку ---------- */
+function buildHeadGeometry(root,RES){
+  root.updateMatrixWorld(true);
+  const meshes=[];
+  root.traverse(o=>{if(o.isMesh&&o.geometry&&o.geometry.attributes.position)meshes.push(o);});
+  const bb=new THREE.Box3(),v=new THREE.Vector3();
+  for(const m of meshes){
+    const p=m.geometry.attributes.position;
+    for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i).applyMatrix4(m.matrixWorld);bb.expandByPoint(v);}
+  }
+  const size=bb.getSize(new THREE.Vector3());
+  const cell=Math.max(size.x,size.y,size.z)/RES;
+  const nx=Math.ceil(size.x/cell)+2,ny=Math.ceil(size.y/cell)+2,nz=Math.ceil(size.z/cell)+2;
+  const grid=new Int32Array(nx*ny*nz).fill(-1);
+  const sx=[],sy=[],sz=[],cnt=[];
+  const seen=new Set(),tri=[];
+  for(const m of meshes){
+    const g=m.geometry,p=g.attributes.position,e=m.matrixWorld.elements;
+    const vmap=new Int32Array(p.count);
+    for(let i=0;i<p.count;i++){
+      const x0=p.getX(i),y0=p.getY(i),z0=p.getZ(i);
+      const x=e[0]*x0+e[4]*y0+e[8]*z0+e[12];
+      const y=e[1]*x0+e[5]*y0+e[9]*z0+e[13];
+      const z=e[2]*x0+e[6]*y0+e[10]*z0+e[14];
+      const ix=((x-bb.min.x)/cell)|0,iy=((y-bb.min.y)/cell)|0,iz=((z-bb.min.z)/cell)|0;
+      const c=ix+nx*(iy+ny*iz);
+      let k=grid[c];
+      if(k<0){k=sx.length;grid[c]=k;sx.push(0);sy.push(0);sz.push(0);cnt.push(0);}
+      sx[k]+=x;sy[k]+=y;sz[k]+=z;cnt[k]++;
+      vmap[i]=k;
+    }
+    const idx=g.index?g.index.array:null;
+    const n=idx?idx.length:p.count;
+    for(let t=0;t<n;t+=3){
+      const a=vmap[idx?idx[t]:t],b=vmap[idx?idx[t+1]:t+1],c=vmap[idx?idx[t+2]:t+2];
+      if(a===b||b===c||a===c)continue;
+      let lo=a,mi=b,hi=c,tmp;
+      if(lo>mi){tmp=lo;lo=mi;mi=tmp;}
+      if(mi>hi){tmp=mi;mi=hi;hi=tmp;}
+      if(lo>mi){tmp=lo;lo=mi;mi=tmp;}
+      const key=lo+','+mi+','+hi;
+      if(seen.has(key))continue;
+      seen.add(key);
+      tri.push(a,b,c);
+    }
+  }
+  const nv=sx.length;
+  const pos=new Float32Array(nv*3);
+  for(let i=0;i<nv;i++){pos[i*3]=sx[i]/cnt[i];pos[i*3+1]=sy[i]/cnt[i];pos[i*3+2]=sz[i]/cnt[i];}
+  return {pos,index:new Uint32Array(tri)};
+}
+
+/* ---------- голограмма: шейдеры ---------- */
+const COMMON_VERT=`
+varying vec3 vN;varying vec3 vV;varying float vY;
+void main(){
+  vec4 mv=modelViewMatrix*vec4(position,1.0);
+  vN=normalize(normalMatrix*normal);vV=-mv.xyz;vY=position.y;
+  gl_Position=projectionMatrix*mv;
+}`;
+const glassFrag=`
+uniform float uBottom;uniform float uFade;uniform float uFreq;uniform float uSweep;
+varying vec3 vN;varying vec3 vV;varying float vY;
+void main(){
+  vec3 N=normalize(vN);vec3 V=normalize(vV);
+  bool front=gl_FrontFacing;
+  if(!front)N=-N;
+  float ndv=clamp(abs(dot(N,V)),0.0,1.0);
+  float fres=pow(1.0-ndv,2.4);
+  float edge=smoothstep(.60,.95,1.0-ndv);                    // яркая контурная обводка силуэта
+  float diff=max(dot(N,normalize(vec3(-.45,.55,.7))),0.0)*.7+.3;   // объём лица
+  float f=vY*uFreq;float fw=fwidth(f);
+  float line=1.0-smoothstep(0.0,fw*1.7,min(fract(f),1.0-fract(f))); // контурные линии-срезы
+  float sweep=exp(-pow((vY-uSweep)*9.0,2.0));
+  float fade=smoothstep(uBottom-uFade,uBottom,vY);
+  float back=front?1.0:.4;
+  vec3 col=vec3(.10,.46,1.0)*diff*.62+vec3(.40,.82,1.0)*fres*1.2+vec3(.85,.98,1.0)*edge*1.0+vec3(.30,.75,1.0)*line*.55+vec3(.7,.95,1.0)*sweep*.55;
+  float a=(.075+.12*diff+fres*.55+edge*.55+line*.2+sweep*.28)*fade*back;
+  gl_FragColor=vec4(col,a);
+}`;
+const wireFrag=`
+uniform float uBottom;uniform float uFade;
+varying vec3 vN;varying vec3 vV;varying float vY;
+void main(){
+  float ndv=clamp(abs(dot(normalize(vN),normalize(vV))),0.0,1.0);
+  float fade=smoothstep(uBottom-uFade,uBottom,vY);
+  float a=(.05+pow(1.0-ndv,2.0)*.22)*fade;
+  gl_FragColor=vec4(.28,.76,1.0,a);
+}`;
+
+/* ---------- голова ---------- */
+let headInfo=null;
+function setupHead(gltf){
+  const {pos,index}=buildHeadGeometry(gltf.scene,HEAD_RES);
+  const n=pos.length/3;
+  // оценка размеров головы (на случай, если в модели есть шея/плечи)
+  let ymin=1e9,ymax=-1e9;
+  for(let i=0;i<n;i++){const y=pos[i*3+1];if(y<ymin)ymin=y;if(y>ymax)ymax=y;}
+  const H=ymax-ymin,slabY=ymax-H*.5;
+  let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;
+  for(let i=0;i<n;i++){
+    if(pos[i*3+1]<slabY)continue;
+    const x=pos[i*3],z=pos[i*3+2];
+    if(x<x0)x0=x;if(x>x1)x1=x;if(z<z0)z0=z;if(z>z1)z1=z;
+  }
+  const W=x1-x0,D=z1-z0;
+  const Hh=Math.min(H,1.42*W);                       // высота самой головы
+  const cx=(x0+x1)/2,cz=(z0+z1)/2;
+  const s=1.5/Hh;                                    // нормируем голову до высоты 1.5
+  const cy=ymax-Hh/2;
+  for(let i=0;i<n;i++){
+    pos[i*3]=(pos[i*3]-cx)*s;
+    pos[i*3+1]=(pos[i*3+1]-cy)*s+.12;
+    pos[i*3+2]=(pos[i*3+2]-cz)*s;
+  }
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.BufferAttribute(pos,3));
+  geo.setIndex(new THREE.BufferAttribute(index,1));
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+
+  const top=.12+.75;
+  const uniforms=()=>({uBottom:{value:top-1.5*1.04},uFade:{value:.34},uFreq:{value:36},uSweep:{value:0}});
+  const glassU=uniforms();
+  const glass=new THREE.Mesh(geo,new THREE.ShaderMaterial({
+    uniforms:glassU,vertexShader:COMMON_VERT,fragmentShader:glassFrag,
+    transparent:true,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending
+  }));
+  glass.frustumCulled=false;glass.renderOrder=2;
+  const wire=new THREE.Mesh(geo,new THREE.ShaderMaterial({
+    uniforms:{uBottom:glassU.uBottom,uFade:glassU.uFade},vertexShader:COMMON_VERT,fragmentShader:wireFrag,
+    transparent:true,depthWrite:false,wireframe:true,blending:THREE.AdditiveBlending
+  }));
+  wire.frustumCulled=false;wire.renderOrder=3;
+  assembly.add(glass,wire);
+  headInfo={W:W*s,D:D*s,top,glassU};
+}
+
+/* ---------- мозг (из index 4) ---------- */
+let brainMeshes=[];
+let nodePoints=null,networkLines=null,pulsePoints=null;
+let nodeLocal=[],networkPairs=[],pulseData=[];
+
+function setupBrain(gltf){
+  const root=gltf.scene;
+  const box=new THREE.Box3().setFromObject(root);
+  const center=box.getCenter(new THREE.Vector3());
+  const size=box.getSize(new THREE.Vector3());
+  root.position.sub(center);
+  const group=new THREE.Group();group.add(root);
+  // подгоняем мозг под череп: ширина / высота / длина
+  const Wb=headInfo.W*.74,Hb=1.5*.40,Db=headInfo.D*.66;
+  group.scale.set(Wb/size.x,Hb/size.y,Db/size.z);
+  const cyB=headInfo.top-1.5*.065-Hb/2;
+  group.position.set(0,cyB,-.05);
+  brainLight.position.set(0,cyB,.35);
+  root.traverse(obj=>{
+    if(!obj.isMesh)return;
+    obj.frustumCulled=false;
+    brainMeshes.push(obj);
+    const mats=Array.isArray(obj.material)?obj.material:[obj.material];
+    for(const m of mats){
+      if(m.color)m.color.set(0xf0d2d7);
+      if('roughness' in m)m.roughness=.72;
+      if('metalness' in m)m.metalness=.025;
+      if('emissive' in m){m.emissive.set(0x260d25);m.emissiveIntensity=.2;}
+      m.needsUpdate=true;
+    }
+  });
+  group.renderOrder=0;
+  assembly.add(group);
+  group.updateMatrixWorld(true);
+  makeSynapses();
+}
+
+function sampleSurface(mesh){
+  const geo=mesh.geometry,pos=geo.attributes.position,ind=geo.index;
+  const triCount=ind?ind.count/3:pos.count/3;
+  const ti=Math.floor(Math.random()*triCount)*3;
+  const ia=ind?ind.getX(ti):ti,ib=ind?ind.getX(ti+1):ti+1,ic=ind?ind.getX(ti+2):ti+2;
+  const a=new THREE.Vector3().fromBufferAttribute(pos,ia);
+  const b=new THREE.Vector3().fromBufferAttribute(pos,ib);
+  const c=new THREE.Vector3().fromBufferAttribute(pos,ic);
+  let u=Math.random(),v=Math.random();if(u+v>1){u=1-u;v=1-v;}
+  const p=a.multiplyScalar(1-u-v).add(b.multiplyScalar(u)).add(c.multiplyScalar(v));
+  p.applyMatrix4(mesh.matrixWorld);
+  return assembly.worldToLocal(p);
+}
+
+function makeSynapses(){
+  const count=SYNAPSES;
+  const meshes=brainMeshes.filter(m=>m.geometry&&m.geometry.attributes.position);
+  if(!meshes.length)return;
+  const weights=meshes.map(m=>m.geometry.index?m.geometry.index.count/3:m.geometry.attributes.position.count/3);
+  const total=weights.reduce((a,b)=>a+b,0);
+  nodeLocal=[];
+  for(let i=0;i<count;i++){
+    let r=Math.random()*total,mesh=meshes[0];
+    for(let j=0;j<meshes.length;j++){r-=weights[j];if(r<=0){mesh=meshes[j];break;}}
+    nodeLocal.push(sampleSurface(mesh));
+  }
+  const maxD=.062,edges=new Set();networkPairs=[];
+  for(let i=0;i<count;i++){
+    const best=[];
+    for(let j=0;j<count;j++){
+      if(i===j)continue;
+      const d=nodeLocal[i].distanceToSquared(nodeLocal[j]);
+      if(d>maxD*maxD)continue;
+      let ins=false;
+      for(let k=0;k<best.length;k++){if(d<best[k].d){best.splice(k,0,{j,d});ins=true;break;}}
+      if(!ins&&best.length<3)best.push({j,d});
+      if(best.length>3)best.length=3;
+    }
+    for(const b of best){const a=Math.min(i,b.j),c=Math.max(i,b.j),k=a+':'+c;if(!edges.has(k)){edges.add(k);networkPairs.push([a,c]);}}
+  }
+  const lp=new Float32Array(networkPairs.length*6);
+  for(let i=0;i<networkPairs.length;i++){
+    const a=nodeLocal[networkPairs[i][0]],b=nodeLocal[networkPairs[i][1]];
+    lp.set([a.x,a.y,a.z,b.x,b.y,b.z],i*6);
+  }
+  const lg=new THREE.BufferGeometry();lg.setAttribute('position',new THREE.BufferAttribute(lp,3));
+  networkLines=new THREE.LineSegments(lg,new THREE.LineBasicMaterial({color:0x36baff,transparent:true,opacity:.3,depthWrite:false,blending:THREE.AdditiveBlending}));
+  networkLines.renderOrder=1;
+  assembly.add(networkLines);
+
+  const ppos=new Float32Array(count*3),phase=new Float32Array(count),sz=new Float32Array(count),rate=new Float32Array(count);
+  for(let i=0;i<count;i++){const p=nodeLocal[i];ppos.set([p.x,p.y,p.z],i*3);phase[i]=Math.random()*Math.PI*2;sz[i]=.035+Math.random()*.045;rate[i]=1.6+Math.random()*5.2;}
+  const pg=new THREE.BufferGeometry();
+  pg.setAttribute('position',new THREE.BufferAttribute(ppos,3));
+  pg.setAttribute('aPhase',new THREE.BufferAttribute(phase,1));
+  pg.setAttribute('aSize',new THREE.BufferAttribute(sz,1));
+  pg.setAttribute('aRate',new THREE.BufferAttribute(rate,1));
+  nodePoints=new THREE.Points(pg,new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,uniforms:{uTime:{value:0}},
+    vertexShader:`attribute float aPhase;attribute float aSize;attribute float aRate;uniform float uTime;varying float vPulse;
+      void main(){float s=.5+.5*sin(uTime*aRate+aPhase);vPulse=.08+.92*pow(s,3.0);
+      vec4 mv=modelViewMatrix*vec4(position,1.0);gl_PointSize=aSize*(.8+2.0*vPulse)*(310.0/max(1.0,-mv.z));gl_Position=projectionMatrix*mv;}`,
+    fragmentShader:`varying float vPulse;void main(){float d=length(gl_PointCoord-.5);float halo=1.0-smoothstep(.1,.5,d);
+      vec3 c=mix(vec3(.10,.55,1.0),vec3(.9,.99,1.0),vPulse);gl_FragColor=vec4(c,halo*(.22+.78*vPulse));}`
+  }));
+  nodePoints.renderOrder=1;
+  assembly.add(nodePoints);
+
+  pulseData=[];
+  for(let i=0;i<280;i++){
+    const pair=networkPairs[Math.floor(Math.random()*networkPairs.length)];
+    if(pair)pulseData.push({a:pair[0],b:pair[1],t:Math.random(),speed:.3+Math.random()*.9});
+  }
+  const pulsePosition=new Float32Array(pulseData.length*3);
+  const pgeo=new THREE.BufferGeometry();pgeo.setAttribute('position',new THREE.BufferAttribute(pulsePosition,3));
+  pulsePoints=new THREE.Points(pgeo,new THREE.PointsMaterial({color:0xd6f9ff,size:.03,transparent:true,opacity:.98,blending:THREE.AdditiveBlending,depthWrite:false,sizeAttenuation:true}));
+  pulsePoints.frustumCulled=false;pulsePoints.renderOrder=1;
+  assembly.add(pulsePoints);
+}
+
+/* ---------- звёзды ---------- */
+const starsGeo=new THREE.BufferGeometry(),starPos=[];
+for(let i=0;i<260;i++){const a=Math.random()*Math.PI*2,r=5+Math.random()*12;starPos.push(Math.cos(a)*r,(Math.random()-.5)*12,Math.sin(a)*r-4);}
+starsGeo.setAttribute('position',new THREE.Float32BufferAttribute(starPos,3));
+scene.add(new THREE.Points(starsGeo,new THREE.PointsMaterial({color:0x3a8bdc,size:.012,transparent:true,opacity:.34,depthWrite:false})));
+
+/* ---------- управление ---------- */
+let rollPointer=null,lastRollX=0;
+canvas.addEventListener('pointerdown',e=>{
+  if(e.shiftKey&&e.button===0){rollPointer=e.pointerId;lastRollX=e.clientX;controls.enabled=false;canvas.setPointerCapture(e.pointerId);document.body.classList.add('dragging');e.preventDefault();e.stopImmediatePropagation();}
+},true);
+canvas.addEventListener('pointermove',e=>{
+  if(rollPointer!==e.pointerId)return;
+  const dx=e.clientX-lastRollX;lastRollX=e.clientX;
+  const axis=new THREE.Vector3().subVectors(camera.position,controls.target).normalize();
+  camera.up.applyAxisAngle(axis,dx*.008);camera.lookAt(controls.target);
+},true);
+function endRoll(){if(rollPointer!==null){rollPointer=null;controls.enabled=true;document.body.classList.remove('dragging');}}
+canvas.addEventListener('pointerup',endRoll,true);canvas.addEventListener('pointercancel',endRoll,true);
+canvas.addEventListener('contextmenu',e=>e.preventDefault());
+canvas.addEventListener('dblclick',()=>{camera.up.set(0,1,0);camera.position.set(.58,.47,3.25);controls.target.set(0,.12,0);controls.update();});
+// F — развернуть модель на 180°, если лицо смотрит не туда
+addEventListener('keydown',e=>{if(e.key==='f'||e.key==='F'||e.key==='а'||e.key==='А')assembly.rotation.y+=Math.PI;});
+
+function resize(){const w=innerWidth,h=innerHeight;camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h,false);renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.7));}
+addEventListener('resize',resize,{passive:true});
+
+const clock=new THREE.Clock();
+function animate(){
+  requestAnimationFrame(animate);
+  const dt=Math.min(clock.getDelta(),.04),t=clock.elapsedTime;
+  controls.update();
+  if(headInfo){headInfo.glassU.uSweep.value=.12+.75-(.5+.5*Math.sin(t*.55))*1.45;}
+  if(nodePoints)nodePoints.material.uniforms.uTime.value=t;
+  if(pulsePoints&&nodeLocal.length){
+    const attr=pulsePoints.geometry.attributes.position;
+    for(let i=0;i<pulseData.length;i++){
+      const p=pulseData[i];p.t+=dt*p.speed;
+      if(p.t>1){p.t=0;const pair=networkPairs[Math.floor(Math.random()*networkPairs.length)];if(pair){p.a=pair[0];p.b=pair[1];}}
+      const a=nodeLocal[p.a],b=nodeLocal[p.b];
+      attr.setXYZ(i,a.x+(b.x-a.x)*p.t,a.y+(b.y-a.y)*p.t,a.z+(b.z-a.z)*p.t);
+    }
+    attr.needsUpdate=true;
+  }
+  renderer.render(scene,camera);
+}
+animate();
+
+/* ---------- загрузка ---------- */
+function askForFile(){
+  return new Promise((resolve,reject)=>{
+    msg('');pickEl.style.display='block';
+    const take=async f=>{
+      if(!f)return;
+      pickEl.style.display='none';msg('ЧТЕНИЕ ФАЙЛА…');
+      try{resolve(await parseBuffer(await f.arrayBuffer()));}catch(err){reject(err);}
+    };
+    fileEl.addEventListener('change',()=>take(fileEl.files[0]));
+    addEventListener('dragover',e=>{e.preventDefault();pickEl.classList.add('drag');});
+    addEventListener('dragleave',()=>pickEl.classList.remove('drag'));
+    addEventListener('drop',e=>{e.preventDefault();pickEl.classList.remove('drag');take(e.dataTransfer.files[0]);});
+  });
+}
+function b64ToBuf(b64){
+  const bin=atob(b64),n=bin.length,u=new Uint8Array(n);
+  for(let i=0;i<n;i++)u[i]=bin.charCodeAt(i);
+  return u.buffer;
+}
+const tick=()=>new Promise(r=>setTimeout(r,40));
+
+
+/* ---------- музыка ---------- */
+(function(){
+  const tracks=[
+    {title:'Akira Yamaoka — No One Loves You',url:'music1.mp3'},
+    {title:'Jesper Kyd — Fast Ambience (Hitman 2 OST)',url:'music2.mp3'}
+  ];
+  const audio=new Audio();audio.preload='auto';
+  const pp=document.querySelector('#pp'),prev=document.querySelector('#prev'),next=document.querySelector('#next');
+  const vol=document.querySelector('#vol'),ptitle=document.querySelector('#ptitle'),hint=document.querySelector('#phint');
+  let cur=0,started=false;
+  audio.volume=parseFloat(vol.value);
+  function setTrack(i,play){
+    cur=(i+tracks.length)%tracks.length;
+    audio.src=tracks[cur].url;ptitle.textContent=tracks[cur].title;ptitle.title=tracks[cur].title;
+    if(play)audio.play().catch(()=>{});
+  }
+  function sync(){pp.innerHTML=audio.paused?'&#9654;':'&#10074;&#10074;';}
+  audio.addEventListener('play',()=>{sync();hint.style.opacity=0;});
+  audio.addEventListener('pause',sync);
+  audio.addEventListener('ended',()=>setTrack(cur+1,true));
+  setTrack(0,false);
+  // автозапуск при первом действии пользователя (браузеры запрещают звук без клика)
+  const kick=e=>{
+    if(started)return;
+    if(e&&e.target&&e.target.closest&&e.target.closest('#player'))return;
+    started=true;audio.play().catch(()=>{started=false;});
+    removeEventListener('pointerdown',kick,true);removeEventListener('keydown',kick,true);
+  };
+  addEventListener('pointerdown',kick,true);addEventListener('keydown',kick,true);
+  audio.play().then(()=>{started=true;}).catch(()=>{});
+  pp.addEventListener('click',()=>{started=true;audio.paused?audio.play().catch(()=>{}):audio.pause();});
+  prev.addEventListener('click',()=>{started=true;setTrack(cur-1,true);});
+  next.addEventListener('click',()=>{started=true;setTrack(cur+1,true);});
+  vol.addEventListener('input',()=>{audio.volume=parseFloat(vol.value);});
+  // плеер не должен вращать сцену
+  document.querySelector('#player').addEventListener('pointerdown',e=>e.stopPropagation());
+})();
+
+(async()=>{
+  try{
+    msg('ЗАГРУЗКА МОЗГА…');
+    const brain=await loadURL(BRAIN_URL);
+    msg('ЗАГРУЗКА ГОЛОВЫ…');
+    let head;
+    try{head=await loadURL(HEAD_URL);}catch(e){head=await askForFile();}
+    msg('ОБРАБОТКА МОДЕЛИ…');await tick();
+    setupHead(head);
+    setupBrain(brain);
+    loading.classList.add('hidden');setTimeout(()=>loading.remove(),700);
+  }catch(err){
+    console.error('Neural Form load failed:',err);
+    loading.classList.add('hidden');
+    errorEl.textContent='НЕ УДАЛОСЬ ЗАГРУЗИТЬ МОДЕЛИ. ПРОВЕРЬТЕ ИНТЕРНЕТ И ФАЙЛ ГОЛОВЫ.';errorEl.style.display='block';
+  }
+})();
+</script>
+</body>
+</html>
