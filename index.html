@@ -16,7 +16,7 @@
   #pick{display:none;pointer-events:auto;cursor:pointer;border:1px dashed rgba(106,207,255,.55);padding:26px 34px;border-radius:6px;color:#9fdcff;letter-spacing:.14em;line-height:1.8}
   #pick.drag,#pick:hover{background:rgba(54,170,255,.1)}
   #pick input{display:none}
-  #error{position:fixed;inset:auto 20px 22px;text-align:center;color:rgba(190,222,255,.7);font:11px/1.5 ui-monospace,monospace;letter-spacing:.08em;display:none;pointer-events:none}
+  #error{z-index:9;position:fixed;inset:auto 20px 22px;text-align:center;color:rgba(190,222,255,.7);font:11px/1.5 ui-monospace,monospace;letter-spacing:.08em;display:none;pointer-events:none}
 
   #player{position:fixed;left:18px;bottom:18px;display:flex;align-items:center;gap:12px;padding:9px 14px;border:1px solid rgba(106,207,255,.28);border-radius:30px;background:rgba(5,18,52,.55);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);color:rgba(170,220,255,.9);font:10px/1.3 ui-monospace,monospace;letter-spacing:.12em;cursor:default;user-select:none;z-index:5;max-width:calc(100vw - 36px)}
   #player button{all:unset;cursor:pointer;width:26px;height:26px;display:grid;place-items:center;border-radius:50%;color:#9fdcff;font-size:13px}
@@ -46,11 +46,55 @@
   <span title="Громкость">&#128266;</span>
   <input id="vol" type="range" min="0" max="1" step="0.01" value="0.5" aria-label="Громкость">
 </div>
+<script>
+window.addEventListener('error',function(e){var l=document.getElementById('loading');if(l)l.style.opacity=.25;var el=document.getElementById('error');if(el){el.textContent='ОШИБКА: '+(e.message||e.type)+(e.filename?' ('+e.filename.split('/').pop()+')':'');el.style.display='block';}});
+setTimeout(function(){if(!window.__started){var l=document.getElementById('loading');if(l)l.style.opacity=.25;var el=document.getElementById('error');if(el){el.textContent='ОШИБКА: не загрузилась библиотека three.js с CDN (проверьте интернет / блокировщики)';el.style.display='block';}}},12000);
+window.addEventListener('unhandledrejection',function(e){var el=document.getElementById('error');if(el){el.textContent='ОШИБКА: '+(e.reason&&e.reason.message||e.reason);el.style.display='block';}});
+</script>
+<script>
+
+(function(){
+  const tracks=[
+    {title:'Akira Yamaoka — No One Loves You',url:'music1.mp3'},
+    {title:'Jesper Kyd — Fast Ambience (Hitman 2 OST)',url:'music2.mp3'}
+  ];
+  const audio=new Audio();audio.preload='auto';
+  const pp=document.querySelector('#pp'),prev=document.querySelector('#prev'),next=document.querySelector('#next');
+  const vol=document.querySelector('#vol'),ptitle=document.querySelector('#ptitle'),hint=document.querySelector('#phint');
+  let cur=0,started=false;
+  audio.volume=parseFloat(vol.value);
+  function setTrack(i,play){
+    cur=(i+tracks.length)%tracks.length;
+    audio.src=tracks[cur].url;ptitle.textContent=tracks[cur].title;ptitle.title=tracks[cur].title;
+    if(play)audio.play().catch(()=>{});
+  }
+  function sync(){pp.innerHTML=audio.paused?'&#9654;':'&#10074;&#10074;';}
+  audio.addEventListener('play',()=>{sync();hint.style.opacity=0;});
+  audio.addEventListener('pause',sync);
+  audio.addEventListener('ended',()=>setTrack(cur+1,true));
+  setTrack(0,false);
+  // автозапуск при первом действии пользователя (браузеры запрещают звук без клика)
+  const kick=e=>{
+    if(started)return;
+    if(e&&e.target&&e.target.closest&&e.target.closest('#player'))return;
+    started=true;audio.play().catch(()=>{started=false;});
+    removeEventListener('pointerdown',kick,true);removeEventListener('keydown',kick,true);
+  };
+  addEventListener('pointerdown',kick,true);addEventListener('keydown',kick,true);
+  audio.play().then(()=>{started=true;}).catch(()=>{});
+  pp.addEventListener('click',()=>{started=true;audio.paused?audio.play().catch(()=>{}):audio.pause();});
+  prev.addEventListener('click',()=>{started=true;setTrack(cur-1,true);});
+  next.addEventListener('click',()=>{started=true;setTrack(cur+1,true);});
+  vol.addEventListener('input',()=>{audio.volume=parseFloat(vol.value);});
+  // плеер не должен вращать сцену
+  document.querySelector('#player').addEventListener('pointerdown',e=>e.stopPropagation());
+})();
+</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js"}}</script>
 <script type="module">
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js';
 import { GLTFLoader } from 'https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/controls/OrbitControls.js';
-import { MeshoptDecoder } from 'https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/libs/meshopt_decoder.module.js';
 
 /* ---------- настройки ---------- */
 // Файл головы: положите его рядом с index.html под именем head.glb,
@@ -104,7 +148,13 @@ const brainLight=new THREE.PointLight(0x36aaff,1.6,5);scene.add(brainLight);
 const assembly=new THREE.Group();scene.add(assembly);
 
 const loader=new GLTFLoader();
-loader.setMeshoptDecoder(MeshoptDecoder);
+async function loadMeshopt(){
+  const urls=['https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/libs/meshopt_decoder.module.js',
+              'https://unpkg.com/three@0.160.1/examples/jsm/libs/meshopt_decoder.module.js',
+              'https://cdn.jsdelivr.net/npm/meshoptimizer@0.20.0/meshopt_decoder.module.js'];
+  for(const u of urls){try{const m=await import(u);if(m.MeshoptDecoder){loader.setMeshoptDecoder(m.MeshoptDecoder);return true;}}catch(e){console.warn('meshopt failed',u,e);}}
+  throw new Error('не удалось загрузить декодер модели (meshopt)');
+}
 const loadURL=url=>new Promise((res,rej)=>loader.load(url,res,undefined,rej));
 const parseBuffer=buf=>new Promise((res,rej)=>loader.parse(buf,'',res,rej));
 
@@ -434,46 +484,12 @@ function b64ToBuf(b64){
 const tick=()=>new Promise(r=>setTimeout(r,40));
 
 
-/* ---------- музыка ---------- */
-(function(){
-  const tracks=[
-    {title:'Akira Yamaoka — No One Loves You',url:'music1.mp3'},
-    {title:'Jesper Kyd — Fast Ambience (Hitman 2 OST)',url:'music2.mp3'}
-  ];
-  const audio=new Audio();audio.preload='auto';
-  const pp=document.querySelector('#pp'),prev=document.querySelector('#prev'),next=document.querySelector('#next');
-  const vol=document.querySelector('#vol'),ptitle=document.querySelector('#ptitle'),hint=document.querySelector('#phint');
-  let cur=0,started=false;
-  audio.volume=parseFloat(vol.value);
-  function setTrack(i,play){
-    cur=(i+tracks.length)%tracks.length;
-    audio.src=tracks[cur].url;ptitle.textContent=tracks[cur].title;ptitle.title=tracks[cur].title;
-    if(play)audio.play().catch(()=>{});
-  }
-  function sync(){pp.innerHTML=audio.paused?'&#9654;':'&#10074;&#10074;';}
-  audio.addEventListener('play',()=>{sync();hint.style.opacity=0;});
-  audio.addEventListener('pause',sync);
-  audio.addEventListener('ended',()=>setTrack(cur+1,true));
-  setTrack(0,false);
-  // автозапуск при первом действии пользователя (браузеры запрещают звук без клика)
-  const kick=e=>{
-    if(started)return;
-    if(e&&e.target&&e.target.closest&&e.target.closest('#player'))return;
-    started=true;audio.play().catch(()=>{started=false;});
-    removeEventListener('pointerdown',kick,true);removeEventListener('keydown',kick,true);
-  };
-  addEventListener('pointerdown',kick,true);addEventListener('keydown',kick,true);
-  audio.play().then(()=>{started=true;}).catch(()=>{});
-  pp.addEventListener('click',()=>{started=true;audio.paused?audio.play().catch(()=>{}):audio.pause();});
-  prev.addEventListener('click',()=>{started=true;setTrack(cur-1,true);});
-  next.addEventListener('click',()=>{started=true;setTrack(cur+1,true);});
-  vol.addEventListener('input',()=>{audio.volume=parseFloat(vol.value);});
-  // плеер не должен вращать сцену
-  document.querySelector('#player').addEventListener('pointerdown',e=>e.stopPropagation());
-})();
 
 (async()=>{
   try{
+    window.__started=true;
+    msg('ЗАГРУЗКА ДЕКОДЕРА…');
+    await loadMeshopt();
     msg('ЗАГРУЗКА МОЗГА…');
     const brain=await loadURL(BRAIN_URL);
     msg('ЗАГРУЗКА ГОЛОВЫ…');
@@ -486,7 +502,7 @@ const tick=()=>new Promise(r=>setTimeout(r,40));
   }catch(err){
     console.error('Neural Form load failed:',err);
     loading.classList.add('hidden');
-    errorEl.textContent='НЕ УДАЛОСЬ ЗАГРУЗИТЬ МОДЕЛИ. ПРОВЕРЬТЕ ИНТЕРНЕТ И ФАЙЛ ГОЛОВЫ.';errorEl.style.display='block';
+    errorEl.textContent='НЕ УДАЛОСЬ ЗАГРУЗИТЬ: '+(err&&err.message||err);errorEl.style.display='block';
   }
 })();
 </script>
