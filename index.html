@@ -329,7 +329,7 @@ let headInfo=null;
 function setupHead(gltf){
   const built=buildHeadGeometry(gltf.scene,HEAD_RES);
   const pos=built.pos;
-  const index=cleanMesh(pos,built.index,built.cell,built.origin,built.dims);
+  let index=cleanMesh(pos,built.index,built.cell,built.origin,built.dims);
   const n=pos.length/3;
   const used=new Uint8Array(n);for(let i=0;i<index.length;i++)used[index[i]]=1;
   // размеры по реально оставшимся вершинам
@@ -345,6 +345,17 @@ function setupHead(gltf){
   const x0=pct(band.X,.01),x1=pct(band.X,.99),z0=pct(band.Z,.01),z1=pct(band.Z,.99);
   const Ws=x1-x0,Ds=z1-z0;
   const cx=(x0+x1)/2,cz=(z0+z1)/2;
+  // обрезаем плечи по ширине: всё, что дальше 0.40 высоты головы от оси, убираем (там торчала нитка)
+  const halfCrop=.40*Hh;
+  {
+    const kept=[];
+    for(let t=0;t<index.length;t+=3){
+      const a=index[t],b=index[t+1],c=index[t+2];
+      if(Math.abs(pos[a*3]-cx)>halfCrop||Math.abs(pos[b*3]-cx)>halfCrop||Math.abs(pos[c*3]-cx)>halfCrop)continue;
+      kept.push(a,b,c);
+    }
+    index=new Uint32Array(keepLargestComponent(pos,kept));
+  }
   const s=1.5/Hh;                                    // голова нормируется до высоты 1.5
   const cy=ymax-Hh/2;
   for(let i=0;i<n;i++){
@@ -382,15 +393,18 @@ let nodeLocal=[],networkPairs=[],pulseData=[];
 
 function setupBrain(gltf){
   const root=gltf.scene;
+  root.rotation.y=Math.PI/2;                         // поворот мозга на 90° влево
+  root.updateMatrixWorld(true);
   const box=new THREE.Box3().setFromObject(root);
   const center=box.getCenter(new THREE.Vector3());
   const size=box.getSize(new THREE.Vector3());
   root.position.sub(center);
   const group=new THREE.Group();group.add(root);
   // подгоняем мозг под череп: ширина / высота / длина
-  const Wb=headInfo.W*.84,Hb=1.5*.46,Db=headInfo.D*.84;
+  const K=.95;                                       // уменьшение на 5%
+  const Wb=headInfo.W*.84*K,Hb=1.5*.46*K,Db=headInfo.D*.84*K;
   group.scale.set(Wb/size.x,Hb/size.y,Db/size.z);
-  const cyB=headInfo.top-1.5*.04-Hb/2;
+  const cyB=headInfo.top-1.5*.045-Hb/2;
   group.position.set(0,cyB,-.02);
   brainLight.position.set(0,cyB,.35);
   root.traverse(obj=>{
