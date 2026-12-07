@@ -702,45 +702,38 @@ const forceGlitch=()=>{if(!glitchOn)nextGlitch=clock.elapsedTime;};
    SOUND — retro "typing" blips (Buckshot Roulette / old 2D dialogue style)
    ===================================================================== */
 let actx=null,master=null;
-let voice=null,voiceGain=null;
+let noiseGain=null,noiseOn=false,relTimer=0;
 function unlockAudio(){
   if(!actx){
     const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
     actx=new AC();master=actx.createGain();master.gain.value=.5;master.connect(actx.destination);
-    // one continuous voice: a soft triangle wave through a low-pass, only its pitch and volume change.
-    // No new oscillator per letter -> no clicks, no overlapping "mud".
-    voice=actx.createOscillator();voice.type='triangle';voice.frequency.value=150;
-    const lp=actx.createBiquadFilter();lp.type='lowpass';lp.frequency.value=520;lp.Q.value=.2;
-    voiceGain=actx.createGain();voiceGain.gain.value=0;
-    voice.connect(lp);lp.connect(voiceGain);voiceGain.connect(master);voice.start();
+    // looping white noise, silent until text is being typed
+    const len=actx.sampleRate*2,buf=actx.createBuffer(1,len,actx.sampleRate),d=buf.getChannelData(0);
+    for(let i=0;i<len;i++)d[i]=Math.random()*2-1;
+    const src=actx.createBufferSource();src.buffer=buf;src.loop=true;
+    const lp=actx.createBiquadFilter();lp.type='lowpass';lp.frequency.value=6000;lp.Q.value=.1;
+    noiseGain=actx.createGain();noiseGain.gain.value=0;
+    src.connect(lp);lp.connect(noiseGain);noiseGain.connect(master);src.start();
   }
   if(actx.state==='suspended')actx.resume();
 }
-let wordOn=false,wordBase=150,relTimer=0;
-const WORD_PITCH=[118,128,140,152,165];                              // low, warm "mumble" notes
 function voiceRelease(){
-  wordOn=false;clearTimeout(relTimer);
-  if(!actx||!voiceGain)return;
+  noiseOn=false;clearTimeout(relTimer);
+  if(!actx||!noiseGain)return;
   const t=actx.currentTime;
-  voiceGain.gain.cancelScheduledValues(t);
-  voiceGain.gain.setTargetAtTime(0,t,.03);                         // soft fade between words
+  noiseGain.gain.cancelScheduledValues(t);
+  noiseGain.gain.setTargetAtTime(0,t,.04);
 }
-// one sustained tone per WORD (not per letter): opens on the first letter, stays open until a space / punctuation
+// white noise runs the whole time text is being typed, and fades out when it stops
 function blip(ch){
-  if(!actx||actx.state!=='running'||!voice)return;
-  if(ch===' '||ch==='\n'||ch==='.'||ch===','||ch===';'||ch===':'||ch==='!'||ch==='?'){voiceRelease();return;}
+  if(!actx||actx.state!=='running'||!noiseGain)return;
   const t=actx.currentTime;
-  if(!wordOn){
-    wordOn=true;
-    wordBase=WORD_PITCH[Math.floor(Math.random()*WORD_PITCH.length)];
-    voice.frequency.cancelScheduledValues(t);
-    voice.frequency.setTargetAtTime(wordBase,t,.01);
-    voiceGain.gain.cancelScheduledValues(t);
-    voiceGain.gain.setTargetAtTime(.34,t,.012);
-  }else{
-    voice.frequency.setTargetAtTime(wordBase*(1+(ch.charCodeAt(0)%5-2)*.012),t,.02);   // tiny wobble, keeps it alive but smooth
+  if(!noiseOn){
+    noiseOn=true;
+    noiseGain.gain.cancelScheduledValues(t);
+    noiseGain.gain.setTargetAtTime(.07,t,.015);
   }
-  clearTimeout(relTimer);relTimer=setTimeout(voiceRelease,110);    // safety: closes if typing stops
+  clearTimeout(relTimer);relTimer=setTimeout(voiceRelease,450);   // safety: closes if typing stops
 }
 function uiBlip(){
   if(!actx||actx.state!=='running')return;
@@ -782,7 +775,7 @@ function typeText(el,text,done){
   let i=0,timer=0;const o={active:true};
   function step(){
     if(!o.active)return;
-    if(i>=text.length){o.active=false;done&&done();return;}
+    if(i>=text.length){o.active=false;voiceRelease();done&&done();return;}
     const ch=text[i++];node.nodeValue=text.slice(0,i);
     blip(ch);
     let d=TYPE_SPEED+Math.random()*14;
@@ -791,8 +784,8 @@ function typeText(el,text,done){
     else if(ch==='\n')d+=220;
     timer=setTimeout(step,d);
   }
-  o.finish=()=>{if(!o.active)return;clearTimeout(timer);o.active=false;node.nodeValue=text;done&&done();};
-  o.cancel=()=>{o.active=false;clearTimeout(timer);};
+  o.finish=()=>{if(!o.active)return;clearTimeout(timer);o.active=false;node.nodeValue=text;voiceRelease();done&&done();};
+  o.cancel=()=>{o.active=false;clearTimeout(timer);voiceRelease();};
   step();return o;
 }
 
