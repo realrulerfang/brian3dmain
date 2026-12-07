@@ -702,45 +702,37 @@ const forceGlitch=()=>{if(!glitchOn)nextGlitch=clock.elapsedTime;};
    SOUND — retro "typing" blips (Buckshot Roulette / old 2D dialogue style)
    ===================================================================== */
 let actx=null,master=null;
-let noiseGain=null,noiseOn=false,relTimer=0;
 function unlockAudio(){
   if(!actx){
     const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
-    actx=new AC();master=actx.createGain();master.gain.value=.5;master.connect(actx.destination);
-    // looping white noise, silent until text is being typed
-    const len=actx.sampleRate*2,buf=actx.createBuffer(1,len,actx.sampleRate),d=buf.getChannelData(0);
-    for(let i=0;i<len;i++)d[i]=Math.random()*2-1;
-    const src=actx.createBufferSource();src.buffer=buf;src.loop=true;
-    const lp=actx.createBiquadFilter();lp.type='lowpass';lp.frequency.value=6000;lp.Q.value=.1;
-    noiseGain=actx.createGain();noiseGain.gain.value=0;
-    src.connect(lp);lp.connect(noiseGain);noiseGain.connect(master);src.start();
+    actx=new AC();master=actx.createGain();master.gain.value=.45;master.connect(actx.destination);   // overall volume (was .9)
   }
   if(actx.state==='suspended')actx.resume();
 }
-function voiceRelease(){
-  noiseOn=false;clearTimeout(relTimer);
-  if(!actx||!noiseGain)return;
-  const t=actx.currentTime;
-  noiseGain.gain.cancelScheduledValues(t);
-  noiseGain.gain.setTargetAtTime(0,t,.04);
-}
-// white noise runs the whole time text is being typed, and fades out when it stops
+function voiceRelease(){}
 function blip(ch){
-  if(!actx||actx.state!=='running'||!noiseGain)return;
-  const t=actx.currentTime;
-  if(!noiseOn){
-    noiseOn=true;
-    noiseGain.gain.cancelScheduledValues(t);
-    noiseGain.gain.setTargetAtTime(.07,t,.015);
-  }
-  clearTimeout(relTimer);relTimer=setTimeout(voiceRelease,450);   // safety: closes if typing stops
+  if(!actx||actx.state!=='running')return;
+  if(ch===' '||ch==='\n')return;
+  const t=actx.currentTime,code=ch.charCodeAt(0);
+  const f=330+((code*53)%11)*38;                                  // each letter gets its own pitch (330–710 Hz)
+  const fr=f*(1+(Math.random()-.5)*.05);
+  const o=actx.createOscillator(),g=actx.createGain(),lp=actx.createBiquadFilter();
+  o.type='square';
+  o.frequency.setValueAtTime(fr,t);
+  o.frequency.exponentialRampToValueAtTime(fr*.9,t+.05);
+  lp.type='lowpass';lp.frequency.value=2600;
+  g.gain.setValueAtTime(0,t);
+  g.gain.linearRampToValueAtTime(.08,t+.004);
+  g.gain.exponentialRampToValueAtTime(.001,t+.058);
+  o.connect(lp);lp.connect(g);g.connect(master);
+  o.start(t);o.stop(t+.07);
 }
 function uiBlip(){
   if(!actx||actx.state!=='running')return;
   const t=actx.currentTime,o=actx.createOscillator(),g=actx.createGain();
-  o.type='sine';o.frequency.setValueAtTime(330,t);o.frequency.setValueAtTime(440,t+.06);
-  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.1,t+.01);g.gain.exponentialRampToValueAtTime(.001,t+.16);
-  o.connect(g);g.connect(master);o.start(t);o.stop(t+.18);
+  o.type='square';o.frequency.setValueAtTime(660,t);o.frequency.setValueAtTime(990,t+.05);
+  g.gain.setValueAtTime(.07,t);g.gain.exponentialRampToValueAtTime(.001,t+.14);
+  o.connect(g);g.connect(master);o.start(t);o.stop(t+.15);
 }
 function whoosh(){
   if(!actx||actx.state!=='running')return;
