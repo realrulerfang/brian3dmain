@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
@@ -11,14 +11,15 @@
   body{cursor:grab;user-select:none;-webkit-user-select:none}
   body.dragging{cursor:grabbing}
   #scene{display:block;width:100%;height:100%;touch-action:none;outline:none}
-  #loading{position:fixed;inset:0;display:flex;flex-direction:column;gap:18px;align-items:center;justify-content:center;background:#030b27;color:rgba(146,207,255,.78);font:11px/1.6 ui-monospace,monospace;letter-spacing:.2em;text-align:center;transition:opacity .6s;pointer-events:none;padding:20px}
+  #loading{position:fixed;inset:0;display:flex;flex-direction:column;gap:18px;align-items:center;justify-content:center;background:#030b27;color:rgba(146,207,255,.78);font:11px/1.6 ui-monospace,monospace;letter-spacing:.2em;text-align:center;transition:opacity .6s;pointer-events:none;padding:20px;z-index:30}
   #loading.hidden{opacity:0}
   #pick{display:none;pointer-events:auto;cursor:pointer;border:1px dashed rgba(106,207,255,.55);padding:26px 34px;border-radius:6px;color:#9fdcff;letter-spacing:.14em;line-height:1.8}
   #pick.drag,#pick:hover{background:rgba(54,170,255,.1)}
   #pick input{display:none}
   #error{z-index:9;position:fixed;inset:auto 20px 22px;text-align:center;color:rgba(190,222,255,.7);font:11px/1.5 ui-monospace,monospace;letter-spacing:.08em;display:none;pointer-events:none}
 
-  #player{position:fixed;left:18px;bottom:18px;display:flex;align-items:center;gap:12px;padding:9px 14px;border:1px solid rgba(106,207,255,.28);border-radius:30px;background:rgba(5,18,52,.55);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);color:rgba(170,220,255,.9);font:10px/1.3 ui-monospace,monospace;letter-spacing:.12em;cursor:default;user-select:none;z-index:5;max-width:calc(100vw - 36px)}
+  /* ---------- music player ---------- */
+  #player{position:fixed;left:18px;bottom:18px;display:flex;align-items:center;gap:12px;padding:9px 14px;border:1px solid rgba(106,207,255,.28);border-radius:30px;background:rgba(5,18,52,.55);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);color:rgba(170,220,255,.9);font:10px/1.3 ui-monospace,monospace;letter-spacing:.12em;cursor:default;user-select:none;z-index:7;max-width:calc(100vw - 36px)}
   #player button{all:unset;cursor:pointer;width:26px;height:26px;display:grid;place-items:center;border-radius:50%;color:#9fdcff;font-size:13px}
   #player button:hover{background:rgba(54,170,255,.22)}
   #player #pp{width:32px;height:32px;border:1px solid rgba(106,207,255,.5);font-size:12px}
@@ -28,28 +29,102 @@
   #vol::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:12px;border-radius:50%;background:#7fd3ff;box-shadow:0 0 8px #36aaff;border:0}
   #vol::-moz-range-thumb{width:12px;height:12px;border-radius:50%;background:#7fd3ff;box-shadow:0 0 8px #36aaff;border:0}
   @media(max-width:520px){#vol{width:64px}#ptitle{min-width:70px;max-width:100px}}
+
+  /* ---------- start gate (needed so the browser allows sound) ---------- */
+  #gate{position:fixed;inset:0;z-index:4;display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:rgba(3,11,39,.55);color:#9fdcff;font:12px/1.6 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.3em;text-align:center;cursor:pointer;transition:opacity .5s;text-transform:uppercase;padding:20px}
+  #gate.on{display:flex}
+  #gate.out{opacity:0;pointer-events:none}
+  #gtitle{font-size:22px;letter-spacing:.5em;text-shadow:0 0 16px rgba(54,170,255,.9);padding-left:.5em}
+  #gsub{font-size:11px;color:rgba(146,207,255,.7)}
+  #gbtn{margin-top:10px;border:1px solid rgba(106,207,255,.5);padding:12px 26px;animation:pulse 1.4s infinite}
+  #gnote{font-size:10px;color:rgba(146,207,255,.5)}
+
+  /* ---------- intro: HOW IT WORKS ---------- */
+  #intro{position:fixed;inset:0;z-index:6;pointer-events:none;font:12px/1.7 ui-monospace,Menlo,Consolas,monospace;color:#bfe8ff;letter-spacing:.1em;text-transform:uppercase}
+  #plaque{position:absolute;top:22px;left:50%;transform:translateX(-50%);min-width:250px;text-align:center;padding:11px 30px 11px 34px;border:1px solid rgba(106,207,255,.45);background:rgba(5,18,52,.6);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);letter-spacing:.42em;font-size:13px;color:#9fdcff;text-shadow:0 0 10px rgba(54,170,255,.8);opacity:0;transition:opacity .3s;white-space:nowrap}
+  #plaque.on{opacity:1}
+  #plaque::before,#plaque::after{content:'';position:absolute;width:9px;height:9px;border:2px solid #7fd3ff}
+  #plaque::before{left:-4px;top:-4px;border-right:0;border-bottom:0}
+  #plaque::after{right:-4px;bottom:-4px;border-left:0;border-top:0}
+
+  #term{position:absolute;left:4vw;top:50%;transform:translateY(-50%);width:min(430px,36vw);border:1px solid rgba(106,207,255,.3);background:rgba(5,18,52,.62);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);pointer-events:auto;opacity:0;visibility:hidden;transition:opacity .4s,visibility .4s}
+  #term.on{opacity:1;visibility:visible}
+  #thead{display:flex;justify-content:space-between;gap:12px;padding:9px 14px;border-bottom:1px solid rgba(106,207,255,.2);font-size:10px;letter-spacing:.2em;color:rgba(146,207,255,.7)}
+  #thead i{font-style:normal;color:#7fd3ff;animation:blink 1s steps(1) infinite}
+  #tbody{min-height:10.5em;padding:14px 16px;font-size:13px;line-height:1.8;letter-spacing:.06em;color:#d4f0ff;text-shadow:0 0 8px rgba(54,170,255,.55);white-space:pre-wrap}
+  .cur{display:inline-block;color:#7fd3ff;margin-left:2px;animation:blink .8s steps(1) infinite}
+  #tfoot{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-top:1px solid rgba(106,207,255,.2)}
+  #intro button{all:unset;cursor:pointer;padding:7px 14px;border:1px solid rgba(106,207,255,.4);color:#9fdcff;letter-spacing:.2em;font-size:11px;text-transform:uppercase}
+  #intro button:hover{background:rgba(54,170,255,.22)}
+  #tnext.pulse{animation:pulse 1.2s infinite}
+  #tskip{border-color:transparent!important;color:rgba(146,207,255,.55)!important}
+
+  #arrow{position:absolute;left:0;top:0;width:150px;height:70px;opacity:0;transition:opacity .35s;pointer-events:none;will-change:transform}
+  #arrow.on{opacity:1}
+  #arrow svg{display:block;overflow:visible;filter:drop-shadow(0 0 6px rgba(54,170,255,.9));animation:nudge .9s ease-in-out infinite}
+  #alabel{position:absolute;left:0;top:52px;font-size:10px;letter-spacing:.25em;color:#9fdcff;white-space:nowrap;text-shadow:0 0 8px rgba(54,170,255,.8)}
+
+  #replay{position:absolute;top:22px;right:22px;opacity:0;visibility:hidden;pointer-events:auto;transition:opacity .4s}
+  #replay.on{opacity:1;visibility:visible}
+
+  @keyframes blink{50%{opacity:0}}
+  @keyframes pulse{50%{box-shadow:0 0 14px rgba(54,170,255,.75)}}
+  @keyframes nudge{50%{transform:translateX(7px)}}
+
+  @media(max-width:760px){
+    #term{left:12px;right:12px;width:auto;top:auto;bottom:84px;transform:none}
+    #tbody{min-height:8.2em;font-size:12px}
+    #plaque{font-size:11px;min-width:200px;padding:9px 20px 9px 24px}
+    #replay{top:70px;right:12px}
+  }
 </style>
 </head>
 <body>
 <canvas id="scene"></canvas>
 <div id="loading">
-  <div id="msg">ЗАГРУЗКА</div>
-  <label id="pick">ПЕРЕТАЩИТЕ СЮДА ФАЙЛ ГОЛОВЫ .GLB<br>ИЛИ НАЖМИТЕ, ЧТОБЫ ВЫБРАТЬ<input id="file" type="file" accept=".glb,.gltf"></label>
+  <div id="msg">LOADING</div>
+  <label id="pick">DROP THE HEAD .GLB FILE HERE<br>OR CLICK TO CHOOSE<input id="file" type="file" accept=".glb,.gltf"></label>
 </div>
 <div id="error"></div>
+
+<div id="gate">
+  <div id="gtitle">NEURAL FORM</div>
+  <div id="gsub">POST-QUANTUM VAULT</div>
+  <div id="gbtn">[ CLICK TO INITIALIZE ]</div>
+  <div id="gnote">SOUND ON</div>
+</div>
+
+<div id="intro">
+  <div id="plaque"><span id="ptxt"></span></div>
+  <div id="term">
+    <div id="thead"><span><i>&#9679;</i> INCOMING TRANSMISSION</span><span id="tcount">01/06</span></div>
+    <div id="tbody"></div>
+    <div id="tfoot"><button id="tskip">SKIP</button><button id="tnext">NEXT &#9656;</button></div>
+  </div>
+  <div id="arrow">
+    <svg width="150" height="60" viewBox="0 0 150 60">
+      <circle cx="4" cy="46" r="3" fill="#7fd3ff"/>
+      <line x1="4" y1="46" x2="128" y2="25" stroke="#7fd3ff" stroke-width="1.6"/>
+      <polygon points="143,22 124,14 127,31" fill="#9fdcff"/>
+    </svg>
+    <div id="alabel">NEURAL CORE</div>
+  </div>
+  <button id="replay">&#8635; REPLAY</button>
+</div>
+
 <div id="player">
-  <div id="phint">НАЖМИТЕ В ЛЮБОМ МЕСТЕ — ВКЛЮЧИТЬ МУЗЫКУ</div>
-  <button id="prev" title="Предыдущий">&#9198;</button>
-  <button id="pp" title="Пауза / играть">&#9654;</button>
-  <button id="next" title="Следующий">&#9197;</button>
+  <div id="phint">CLICK ANYWHERE TO PLAY MUSIC</div>
+  <button id="prev" title="Previous">&#9198;</button>
+  <button id="pp" title="Pause / play">&#9654;</button>
+  <button id="next" title="Next">&#9197;</button>
   <span id="ptitle">—</span>
-  <span title="Громкость">&#128266;</span>
-  <input id="vol" type="range" min="0" max="1" step="0.01" value="0.5" aria-label="Громкость">
+  <span title="Volume">&#128266;</span>
+  <input id="vol" type="range" min="0" max="1" step="0.01" value="0.5" aria-label="Volume">
 </div>
 <script>
-window.addEventListener('error',function(e){var l=document.getElementById('loading');if(l)l.style.opacity=.25;var el=document.getElementById('error');if(el){el.textContent='ОШИБКА: '+(e.message||e.type)+(e.filename?' ('+e.filename.split('/').pop()+')':'');el.style.display='block';}});
-setTimeout(function(){if(!window.__started){var l=document.getElementById('loading');if(l)l.style.opacity=.25;var el=document.getElementById('error');if(el){el.textContent='ОШИБКА: не загрузилась библиотека three.js с CDN (проверьте интернет / блокировщики)';el.style.display='block';}}},12000);
-window.addEventListener('unhandledrejection',function(e){var el=document.getElementById('error');if(el){el.textContent='ОШИБКА: '+(e.reason&&e.reason.message||e.reason);el.style.display='block';}});
+window.addEventListener('error',function(e){var l=document.getElementById('loading');if(l)l.style.opacity=.25;var el=document.getElementById('error');if(el){el.textContent='ERROR: '+(e.message||e.type)+(e.filename?' ('+e.filename.split('/').pop()+')':'');el.style.display='block';}});
+setTimeout(function(){if(!window.__started){var l=document.getElementById('loading');if(l)l.style.opacity=.25;var el=document.getElementById('error');if(el){el.textContent='ERROR: three.js failed to load from CDN (check your connection / blockers)';el.style.display='block';}}},12000);
+window.addEventListener('unhandledrejection',function(e){var el=document.getElementById('error');if(el){el.textContent='ERROR: '+(e.reason&&e.reason.message||e.reason);el.style.display='block';}});
 </script>
 <script>
 
@@ -73,7 +148,7 @@ window.addEventListener('unhandledrejection',function(e){var el=document.getElem
   audio.addEventListener('pause',sync);
   audio.addEventListener('ended',()=>setTrack(cur+1,true));
   setTrack(0,false);
-  // автозапуск при первом действии пользователя (браузеры запрещают звук без клика)
+  // autostart on the first user action (browsers block sound without a click)
   const kick=e=>{
     if(started)return;
     if(e&&e.target&&e.target.closest&&e.target.closest('#player'))return;
@@ -86,7 +161,7 @@ window.addEventListener('unhandledrejection',function(e){var el=document.getElem
   prev.addEventListener('click',()=>{started=true;setTrack(cur-1,true);});
   next.addEventListener('click',()=>{started=true;setTrack(cur+1,true);});
   vol.addEventListener('input',()=>{audio.volume=parseFloat(vol.value);});
-  // плеер не должен вращать сцену
+  // the player must not rotate the scene
   document.querySelector('#player').addEventListener('pointerdown',e=>e.stopPropagation());
 })();
 </script>
@@ -96,14 +171,28 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.m
 import { GLTFLoader } from 'https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/controls/OrbitControls.js';
 
-/* ---------- настройки ---------- */
-// Файл головы: положите его рядом с index.html под именем head.glb,
-// либо откройте страницу как index.html?head=ССЫЛКА_НА_GLB. Если файл не найден — появится окно выбора файла.
+/* ---------- settings ---------- */
+// Head file: put it next to index.html as head.glb,
+// or open the page as index.html?head=LINK_TO_GLB. If the file is not found, a file picker appears.
 const params=new URLSearchParams(location.search);
 const HEAD_URL=params.get('head')||'head.glb';
-const BRAIN_URL='https://cdn.mint.gg/owned-artifacts/3d9baedfa0048146c5822d10afe9e1b92935e15fc7d230970c889ad32eab848c'; // мозг из index (4)
-const HEAD_RES=190;      // детальность упрощённой головы (клеток по самой длинной стороне)
-const SYNAPSES=1700;     // число синапсов
+const BRAIN_URL='https://cdn.mint.gg/owned-artifacts/3d9baedfa0048146c5822d10afe9e1b92935e15fc7d230970c889ad32eab848c'; // brain
+const HEAD_RES=190;      // simplified head detail (cells along the longest side)
+const SYNAPSES=1700;     // number of synapses
+
+/* ---------- INTRO TEXT — edit freely ----------
+   zoom:true   -> camera snaps in on this step
+   arrow:true  -> small arrow points at the brain during this step
+   glitch:true -> binary-code flash behind the head                    */
+const TYPE_SPEED=30;     // ms per character (lower = faster)
+const STEPS=[
+  {text:'This head is a vault.\nNothing gets in without the right key.'},
+  {zoom:true,glitch:true,text:'Today, most wallets are locked with elliptic-curve keys.\n\nA quantum computer running Shor\'s algorithm can break them.'},
+  {glitch:true,text:'Worse: attackers are already recording encrypted data.\n\nHarvest now.\nDecrypt later.'},
+  {arrow:true,text:'So we moved the lock into the brain.\n\nEvery secret is protected by lattice math, with no known quantum shortcut.'},
+  {arrow:true,text:'Signatures: ML-DSA.\nKey exchange: ML-KEM.\n\nNIST-standardized post-quantum cryptography.'},
+  {text:'Quantum computers can knock all they want.\n\nThe vault stays closed.'}
+];
 
 const canvas=document.querySelector('#scene');
 const loading=document.querySelector('#loading');
@@ -153,12 +242,12 @@ async function loadMeshopt(){
               'https://unpkg.com/three@0.160.1/examples/jsm/libs/meshopt_decoder.module.js',
               'https://cdn.jsdelivr.net/npm/meshoptimizer@0.20.0/meshopt_decoder.module.js'];
   for(const u of urls){try{const m=await import(u);if(m.MeshoptDecoder){loader.setMeshoptDecoder(m.MeshoptDecoder);return true;}}catch(e){console.warn('meshopt failed',u,e);}}
-  throw new Error('не удалось загрузить декодер модели (meshopt)');
+  throw new Error('could not load the model decoder (meshopt)');
 }
 const loadURL=url=>new Promise((res,rej)=>loader.load(url,res,undefined,rej));
 const parseBuffer=buf=>new Promise((res,rej)=>loader.parse(buf,'',res,rej));
 
-/* ---------- упрощение тяжёлой модели (≈2.5 млн вершин) в лёгкую сетку ---------- */
+/* ---------- simplify the heavy model (~2.5M vertices) into a light mesh ---------- */
 function buildHeadGeometry(root,RES){
   root.updateMatrixWorld(true);
   const meshes=[];
@@ -210,7 +299,7 @@ function buildHeadGeometry(root,RES){
   return {pos,index:new Uint32Array(tri),cell,origin:bb.min.clone(),dims:[nx,ny,nz]};
 }
 
-/* ---------- чистка меша: убираем палки, рамки и обрывки ---------- */
+/* ---------- mesh cleanup: remove sticks, frames and fragments ---------- */
 function pct(arr,q){const a=Float32Array.from(arr);a.sort();return a[Math.min(a.length-1,Math.max(0,Math.floor(q*(a.length-1))))];}
 function keepLargestComponent(pos,tris){
   const nv=pos.length/3,parent=new Int32Array(nv);
@@ -228,7 +317,6 @@ function keepLargestComponent(pos,tris){
   return out;
 }
 function thinFilter(pos,tris,cell,o,dims){
-  // «нитки» и тонкие палки: у них почти нет соседних занятых ячеек, у кожи — много
   const [nx,ny,nz]=dims,nv=pos.length/3;
   const occ=new Uint8Array(nx*ny*nz),used=new Uint8Array(nv);
   const ix=new Int32Array(nv),iy=new Int32Array(nv),iz=new Int32Array(nv);
@@ -262,15 +350,13 @@ function cleanMesh(pos,index,cell,origin,dims){
   let tris=[];
   for(let t=0;t<index.length;t+=3){
     const a=index[t],b=index[t+1],c=index[t+2];
-    if(e2(a,b)>maxE2||e2(b,c)>maxE2||e2(a,c)>maxE2)continue;   // длинные тонкие треугольники = палки
+    if(e2(a,b)>maxE2||e2(b,c)>maxE2||e2(a,c)>maxE2)continue;
     tris.push(a,b,c);
   }
-  tris=keepLargestComponent(pos,tris);                            // оставляем только саму голову
-  // срезаем всё, что торчит над макушкой (антенны, шпили)
+  tris=keepLargestComponent(pos,tris);
   const ys=[];const seen=new Uint8Array(pos.length/3);
   for(const i of tris){if(!seen[i]){seen[i]=1;ys.push(pos[i*3+1]);}}
   let lo=1e9,hi=-1e9;for(const y of ys){if(y<lo)lo=y;if(y>hi)hi=y;}
-  // плотность вершин по высоте: у настоящей макушки вершин много, у тонкой антенны — единицы
   const NB=300,bh=(hi-lo)/NB,cnts=new Int32Array(NB);
   for(const y of ys)cnts[Math.min(NB-1,Math.floor((y-lo)/bh))]++;
   const nz=Array.from(cnts).filter(c=>c>0).sort((a,b)=>a-b);
@@ -285,7 +371,7 @@ function cleanMesh(pos,index,cell,origin,dims){
   return new Uint32Array(keepLargestComponent(pos,t2));
 }
 
-/* ---------- голограмма: шейдеры ---------- */
+/* ---------- hologram: shaders ---------- */
 const COMMON_VERT=`
 varying vec3 vN;varying vec3 vV;varying float vY;varying float vX;
 void main(){
@@ -302,10 +388,10 @@ void main(){
   if(!front)N=-N;
   float ndv=clamp(abs(dot(N,V)),0.0,1.0);
   float fres=pow(1.0-ndv,2.4);
-  float edge=smoothstep(.74,.97,1.0-ndv);                    // яркая контурная обводка силуэта
-  float diff=max(dot(N,normalize(vec3(-.45,.55,.7))),0.0)*.7+.3;   // объём лица
+  float edge=smoothstep(.74,.97,1.0-ndv);
+  float diff=max(dot(N,normalize(vec3(-.45,.55,.7))),0.0)*.7+.3;
   float f=vY*uFreq;float fw=fwidth(f);
-  float line=1.0-smoothstep(0.0,fw*1.7,min(fract(f),1.0-fract(f))); // контурные линии-срезы
+  float line=1.0-smoothstep(0.0,fw*1.7,min(fract(f),1.0-fract(f)));
   float sweep=exp(-pow((vY-uSweep)*9.0,2.0));
   float fade=smoothstep(uBottom-uFade,uBottom,vY);
   float back=front?1.0:.4;
@@ -323,7 +409,7 @@ void main(){
   gl_FragColor=vec4(.28,.76,1.0,a);
 }`;
 
-/* ---------- голова ---------- */
+/* ---------- head ---------- */
 let headInfo=null;
 function setupHead(gltf){
   const built=buildHeadGeometry(gltf.scene,HEAD_RES);
@@ -331,22 +417,18 @@ function setupHead(gltf){
   let index=cleanMesh(pos,built.index,built.cell,built.origin,built.dims);
   const n=pos.length/3;
   const used=new Uint8Array(n);for(let i=0;i<index.length;i++)used[index[i]]=1;
-  // размеры по реально оставшимся вершинам
   let ymin=1e9,ymax=-1e9;
   for(let i=0;i<n;i++){if(!used[i])continue;const y=pos[i*3+1];if(y<ymin)ymin=y;if(y>ymax)ymax=y;}
   const H=ymax-ymin;
   const sel=(y0,y1)=>{const X=[],Z=[];for(let i=0;i<n;i++){if(!used[i])continue;const y=pos[i*3+1];if(y>=y0&&y<=y1){X.push(pos[i*3]);Z.push(pos[i*3+2]);}}return {X,Z};};
   const slab=sel(ymax-H*.5,ymax);
   const W=pct(slab.X,.99)-pct(slab.X,.01);
-  const Hh=Math.min(H,1.42*W);                       // высота самой головы (без плеч)
-  // череп: полоса от макушки до уровня бровей, без носа и ушей
+  const Hh=Math.min(H,1.42*W);
   const band=sel(ymax-Hh*.36,ymax-Hh*.08);
   const x0=pct(band.X,.01),x1=pct(band.X,.99),z0=pct(band.Z,.01),z1=pct(band.Z,.99);
   const Ws=x1-x0,Ds=z1-z0;
   const cx=(x0+x1)/2,cz=(z0+z1)/2;
-  // «нитка» на плече: тонкий вертикальный шип у самого края плеча. Плечи расходятся по оси Z (X = «лицо вперёд»),
-  // поэтому режем именно по Z и только в зоне плеч — голова, уши и подбородок не затрагиваются.
-  const jawY=ymax-.82*Hh,halfCrop=.52*Ws;            // (нужны только для совместимости с uniform'ами)
+  const jawY=ymax-.82*Hh,halfCrop=.52*Ws;
   {
     const yHi=ymax-.70*Hh,yLo=ymin+.05*Hh,zLim=.54*Ws;
     const kept=[];
@@ -358,7 +440,7 @@ function setupHead(gltf){
     }
     index=new Uint32Array(keepLargestComponent(pos,kept));
   }
-  const s=1.5/Hh;                                    // голова нормируется до высоты 1.5
+  const s=1.5/Hh;
   const cy=ymax-Hh/2;
   for(let i=0;i<n;i++){
     pos[i*3]=(pos[i*3]-cx)*s;
@@ -388,30 +470,30 @@ function setupHead(gltf){
   headInfo={W:Ws*s,D:Ds*s,top,glassU};
 }
 
-/* ---------- мозг (из index 4) ---------- */
+/* ---------- brain ---------- */
 let brainMeshes=[];
+let brainGroup=null;
 let nodePoints=null,networkLines=null,pulsePoints=null;
 let nodeLocal=[],networkPairs=[],pulseData=[];
 
 function setupBrain(gltf){
   const root=gltf.scene;
-  root.rotation.y=Math.PI/2;                         // поворот мозга на 90° влево
+  root.rotation.y=Math.PI/2;
   root.updateMatrixWorld(true);
   const box=new THREE.Box3().setFromObject(root);
   const center=box.getCenter(new THREE.Vector3());
   const size=box.getSize(new THREE.Vector3());
   root.position.sub(center);
   const group=new THREE.Group();group.add(root);
-  // подгоняем мозг под череп: ширина / высота / длина
-  const K=.95;                                       // уменьшение на 5%
+  const K=.95;
   const Wb=headInfo.W*.84*K,Hb=1.5*.46*K,Db=headInfo.D*.84*K;
   group.scale.set(Wb/size.x,Hb/size.y,Db/size.z);
   const cyB=headInfo.top-1.5*.045-Hb/2;
-  // сдвиг мозга на 10 экранных пикселей влево (в стартовом виде камеры)
   const pxWorld=2*camera.position.distanceTo(controls.target)*Math.tan(THREE.MathUtils.degToRad(camera.fov/2))/innerHeight;
   const bx=-.028*headInfo.W-.023-10*pxWorld;
   group.position.set(bx,cyB,-.02);
   brainLight.position.set(bx,cyB,.35);
+  brainGroup=group;
   root.traverse(obj=>{
     if(!obj.isMesh)return;
     obj.frustumCulled=false;
@@ -511,13 +593,46 @@ function makeSynapses(){
   assembly.add(pulsePoints);
 }
 
-/* ---------- звёзды ---------- */
+/* ---------- stars ---------- */
 const starsGeo=new THREE.BufferGeometry(),starPos=[];
 for(let i=0;i<260;i++){const a=Math.random()*Math.PI*2,r=5+Math.random()*12;starPos.push(Math.cos(a)*r,(Math.random()-.5)*12,Math.sin(a)*r-4);}
 starsGeo.setAttribute('position',new THREE.Float32BufferAttribute(starPos,3));
 scene.add(new THREE.Points(starsGeo,new THREE.PointsMaterial({color:0x3a8bdc,size:.012,transparent:true,opacity:.34,depthWrite:false})));
 
-/* ---------- управление ---------- */
+/* ---------- camera poses + view offset (used by the intro) ---------- */
+const narrow=()=>innerWidth<760;
+function poseFor(name){
+  const s=narrow()?1.5:1;
+  if(name==='far'){
+    return {pos:new THREE.Vector3(0,.3,narrow()?5.4:6.4),tgt:new THREE.Vector3(0,.05,0),off:[0,0]};
+  }
+  const pos=new THREE.Vector3(2.23,1.08,2.47).multiplyScalar(s);       // 3/4 view, face turned to the left
+  const tgt=new THREE.Vector3(0,0,0);
+  if(name==='near')return {pos,tgt,off:narrow()?[0,.16]:[.13,0]};      // head slides away from the text panel
+  return {pos,tgt,off:[0,0]};                                          // 'free'
+}
+const curOff={x:0,y:0};
+let tween=null,lastOx=NaN,lastOy=NaN;
+function setPose(name){
+  tween=null;const p=poseFor(name);
+  camera.position.copy(p.pos);controls.target.copy(p.tgt);curOff.x=p.off[0];curOff.y=p.off[1];
+  controls.update();lastOx=NaN;
+}
+function flyTo(name,dur,shake){
+  const p=poseFor(name);
+  tween={t0:clock.elapsedTime,dur,fp:camera.position.clone(),tp:p.pos,ft:controls.target.clone(),tt:p.tgt,fo:[curOff.x,curOff.y],to:p.off,shake:!!shake};
+}
+function applyViewOffset(jx,jy){
+  const w=innerWidth,h=innerHeight;
+  const ox=-w*curOff.x+jx,oy=h*curOff.y+jy;
+  if(ox===lastOx&&oy===lastOy)return;
+  lastOx=ox;lastOy=oy;
+  if(Math.abs(ox)<.01&&Math.abs(oy)<.01){if(camera.view&&camera.view.enabled)camera.clearViewOffset();}
+  else camera.setViewOffset(w,h,ox,oy,w,h);
+}
+
+/* ---------- controls ---------- */
+let introActive=false;
 let rollPointer=null,lastRollX=0;
 canvas.addEventListener('pointerdown',e=>{
   if(e.shiftKey&&e.button===0){rollPointer=e.pointerId;lastRollX=e.clientX;controls.enabled=false;canvas.setPointerCapture(e.pointerId);document.body.classList.add('dragging');e.preventDefault();e.stopImmediatePropagation();}
@@ -528,18 +643,18 @@ canvas.addEventListener('pointermove',e=>{
   const axis=new THREE.Vector3().subVectors(camera.position,controls.target).normalize();
   camera.up.applyAxisAngle(axis,dx*.008);camera.lookAt(controls.target);
 },true);
-function endRoll(){if(rollPointer!==null){rollPointer=null;controls.enabled=true;document.body.classList.remove('dragging');}}
+function endRoll(){if(rollPointer!==null){rollPointer=null;controls.enabled=!introActive;document.body.classList.remove('dragging');}}
 canvas.addEventListener('pointerup',endRoll,true);canvas.addEventListener('pointercancel',endRoll,true);
 canvas.addEventListener('contextmenu',e=>e.preventDefault());
-canvas.addEventListener('dblclick',()=>{camera.up.set(0,1,0);camera.position.set(.58,.47,3.25);controls.target.set(0,.12,0);controls.update();});
-// F — развернуть модель на 180°, если лицо смотрит не туда
+canvas.addEventListener('dblclick',()=>{if(introActive)return;camera.up.set(0,1,0);setPose('free');});
+// F — rotate the model 180° if the face looks the wrong way
 addEventListener('keydown',e=>{if(e.key==='f'||e.key==='F'||e.key==='а'||e.key==='А')assembly.rotation.y+=Math.PI;});
 
-function resize(){const w=innerWidth,h=innerHeight;camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h,false);renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.7));if(codeTex)makeCodeTex();}
+function resize(){const w=innerWidth,h=innerHeight;camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h,false);renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.7));lastOx=NaN;if(codeTex)makeCodeTex();}
 addEventListener('resize',resize,{passive:true});
 
 
-/* ---------- фон: редкая вспышка двоичного кода ---------- */
+/* ---------- background: rare flash of binary code ---------- */
 const bgColor=new THREE.Color(0x030b27);
 const codeCv=document.createElement('canvas'),cctx=codeCv.getContext('2d');
 let codeTex=null,glitchOn=false,glitchEnd=0,glitchDraw=-1,nextGlitch=Infinity;
@@ -561,7 +676,7 @@ function drawCode(){
     cctx.fillStyle=CODE_STYLES[st];
     for(let c=0,cols=Math.ceil(w/cw);c<cols;c++){
       for(let r=0,rows=Math.ceil(h/rh);r<rows;r++){
-        if(Math.random()>.14)continue;           // каждая ячейка достаётся одному из 4 уровней яркости
+        if(Math.random()>.14)continue;
         cctx.fillText(Math.random()<.5?'0':'1',c*cw,r*rh);
       }
     }
@@ -574,19 +689,192 @@ function updateGlitch(t){
     scene.background=codeTex;scene.fog.color.set(0x000000);
   }
   if(glitchOn){
-    if(t-glitchDraw>.06){drawCode();codeTex.needsUpdate=true;glitchDraw=t;}   // цифры перемигиваются
+    if(t-glitchDraw>.06){drawCode();codeTex.needsUpdate=true;glitchDraw=t;}
     if(t>=glitchEnd){
       glitchOn=false;scene.background=bgColor;scene.fog.color.set(0x030b27);
       nextGlitch=t+6+Math.random()*9;
     }
   }
 }
+const forceGlitch=()=>{if(!glitchOn)nextGlitch=clock.elapsedTime;};
 
+/* =====================================================================
+   SOUND — retro "typing" blips (Buckshot Roulette / old 2D dialogue style)
+   ===================================================================== */
+let actx=null,master=null;
+function unlockAudio(){
+  if(!actx){
+    const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
+    actx=new AC();master=actx.createGain();master.gain.value=.9;master.connect(actx.destination);
+  }
+  if(actx.state==='suspended')actx.resume();
+}
+function blip(ch){
+  if(!actx||actx.state!=='running')return;
+  const t=actx.currentTime,code=ch.charCodeAt(0);
+  const f=330+((code*53)%11)*38;                                  // each letter gets its own pitch (330–710 Hz)
+  const fr=f*(1+(Math.random()-.5)*.05);
+  const o=actx.createOscillator(),g=actx.createGain(),lp=actx.createBiquadFilter();
+  o.type='square';
+  o.frequency.setValueAtTime(fr,t);
+  o.frequency.exponentialRampToValueAtTime(fr*.9,t+.05);
+  lp.type='lowpass';lp.frequency.value=2600;
+  g.gain.setValueAtTime(0,t);
+  g.gain.linearRampToValueAtTime(.08,t+.004);
+  g.gain.exponentialRampToValueAtTime(.001,t+.058);
+  o.connect(lp);lp.connect(g);g.connect(master);
+  o.start(t);o.stop(t+.07);
+}
+function uiBlip(){
+  if(!actx||actx.state!=='running')return;
+  const t=actx.currentTime,o=actx.createOscillator(),g=actx.createGain();
+  o.type='square';o.frequency.setValueAtTime(660,t);o.frequency.setValueAtTime(990,t+.05);
+  g.gain.setValueAtTime(.07,t);g.gain.exponentialRampToValueAtTime(.001,t+.14);
+  o.connect(g);g.connect(master);o.start(t);o.stop(t+.15);
+}
+function whoosh(){
+  if(!actx||actx.state!=='running')return;
+  const t=actx.currentTime;
+  const o=actx.createOscillator(),g=actx.createGain(),lp=actx.createBiquadFilter();
+  o.type='sawtooth';o.frequency.setValueAtTime(260,t);o.frequency.exponentialRampToValueAtTime(38,t+.55);
+  lp.type='lowpass';lp.frequency.setValueAtTime(1400,t);lp.frequency.exponentialRampToValueAtTime(160,t+.55);
+  g.gain.setValueAtTime(.2,t);g.gain.exponentialRampToValueAtTime(.001,t+.6);
+  o.connect(lp);lp.connect(g);g.connect(master);o.start(t);o.stop(t+.65);
+  // short noise crackle on the snap
+  const len=Math.floor(actx.sampleRate*.18),buf=actx.createBuffer(1,len,actx.sampleRate),d=buf.getChannelData(0);
+  for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*(1-i/len);
+  const ns=actx.createBufferSource(),ng=actx.createGain();
+  ns.buffer=buf;ng.gain.value=.08;ns.connect(ng);ng.connect(master);ns.start(t);
+}
+
+/* =====================================================================
+   INTRO — "HOW IT WORKS"
+   ===================================================================== */
+const $=s=>document.querySelector(s);
+const gate=$('#gate'),plaque=$('#plaque'),ptxt=$('#ptxt'),term=$('#term'),tbody=$('#tbody'),tcount=$('#tcount');
+const tnext=$('#tnext'),tskip=$('#tskip'),arrowEl=$('#arrow'),replayBtn=$('#replay');
+let typer=null,advTimer=0,stepIdx=-1;
+const pad=n=>String(n).padStart(2,'0');
+
+// types text character by character with a blip for every letter
+function typeText(el,text,done){
+  el.textContent='';
+  const node=document.createTextNode('');
+  const cur=document.createElement('span');cur.className='cur';cur.textContent='\u2588';
+  el.append(node,cur);
+  let i=0,timer=0;const o={active:true};
+  function step(){
+    if(!o.active)return;
+    if(i>=text.length){o.active=false;done&&done();return;}
+    const ch=text[i++];node.nodeValue=text.slice(0,i);
+    if(ch!==' '&&ch!=='\n')blip(ch);
+    let d=TYPE_SPEED+Math.random()*14;
+    if(ch===','||ch===';'||ch===':')d+=120;
+    else if(ch==='.'||ch==='!'||ch==='?')d+=300;
+    else if(ch==='\n')d+=220;
+    timer=setTimeout(step,d);
+  }
+  o.finish=()=>{if(!o.active)return;clearTimeout(timer);o.active=false;node.nodeValue=text;done&&done();};
+  o.cancel=()=>{o.active=false;clearTimeout(timer);};
+  step();return o;
+}
+
+function showStep(i){
+  clearTimeout(advTimer);stepIdx=i;
+  const s=STEPS[i],last=i===STEPS.length-1;
+  tcount.textContent=pad(i+1)+'/'+pad(STEPS.length);
+  tnext.classList.remove('pulse');
+  tnext.innerHTML=last?'ENTER THE VAULT &#9656;':'NEXT &#9656;';
+  tskip.style.visibility=last?'hidden':'visible';
+  arrowEl.classList.toggle('on',!!s.arrow);
+  tbody.textContent='';
+  let delay=0;
+  if(s.zoom){whoosh();flyTo('near',.85,true);forceGlitch();delay=700;}   // quick, slightly harsh push-in
+  else if(s.glitch)forceGlitch();
+  advTimer=setTimeout(()=>{
+    typer=typeText(tbody,s.text,()=>{
+      tnext.classList.add('pulse');
+      if(!last)advTimer=setTimeout(()=>showStep(i+1),1700+s.text.length*20);
+    });
+  },delay);
+}
+
+function runIntro(){
+  clearTimeout(advTimer);typer&&typer.cancel();
+  introActive=true;controls.enabled=false;camera.up.set(0,1,0);
+  replayBtn.classList.remove('on');term.classList.remove('on');arrowEl.classList.remove('on');
+  setPose('far');
+  plaque.classList.add('on');
+  typer=typeText(ptxt,'HOW IT WORKS',()=>{
+    const c=ptxt.querySelector('.cur');if(c)c.remove();
+    advTimer=setTimeout(()=>{term.classList.add('on');showStep(0);},900);
+  });
+}
+
+function finishIntro(fast){
+  if(!introActive)return;
+  introActive=false;clearTimeout(advTimer);typer&&typer.cancel();
+  term.classList.remove('on');arrowEl.classList.remove('on');
+  ptxt.textContent='HOW IT WORKS';plaque.classList.add('on');
+  const dur=fast?.6:1.1;
+  flyTo('free',dur,false);
+  setTimeout(()=>{if(!introActive)controls.enabled=true;},dur*1000);
+  replayBtn.classList.add('on');
+}
+
+tnext.addEventListener('click',()=>{
+  uiBlip();
+  if(typer&&typer.active){typer.finish();return;}                      // 1st click: finish typing
+  if(stepIdx>=STEPS.length-1){finishIntro(false);return;}
+  clearTimeout(advTimer);showStep(stepIdx+1);                            // 2nd click: next step
+});
+tskip.addEventListener('click',()=>{uiBlip();finishIntro(true);});
+replayBtn.addEventListener('click',()=>{uiBlip();runIntro();});
+addEventListener('keydown',e=>{
+  if(!introActive||!term.classList.contains('on'))return;
+  if(e.key==='Escape')finishIntro(true);
+  else if(e.key==='ArrowRight'||e.key==='Enter'||e.key===' ')tnext.click();
+});
+
+// start gate — one click unlocks sound + music, then the intro starts
+function showGate(){gate.classList.add('on');}
+function startFromGate(){
+  if(!gate.classList.contains('on')||gate.classList.contains('out'))return;
+  gate.classList.add('out');unlockAudio();uiBlip();
+  setTimeout(()=>gate.classList.remove('on'),600);
+  setTimeout(runIntro,450);
+}
+gate.addEventListener('click',startFromGate);
+addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&gate.classList.contains('on'))startFromGate();});
+
+/* ---------- arrow tracking the brain ---------- */
+const _w=new THREE.Vector3(),_r=new THREE.Vector3();
+function updateArrow(){
+  if(!brainGroup||!arrowEl.classList.contains('on'))return;
+  brainGroup.getWorldPosition(_w);
+  _r.setFromMatrixColumn(camera.matrixWorld,0);
+  _w.addScaledVector(_r,-.2).project(camera);
+  const x=(_w.x*.5+.5)*innerWidth,y=(-_w.y*.5+.5)*innerHeight;
+  arrowEl.style.transform='translate('+(x-143).toFixed(1)+'px,'+(y-22).toFixed(1)+'px)';   // arrow tip = (143,22) in its own box
+}
+
+/* ---------- main loop ---------- */
 const clock=new THREE.Clock();
 function animate(){
   requestAnimationFrame(animate);
   const dt=Math.min(clock.getDelta(),.04),t=clock.elapsedTime;
+  let jx=0,jy=0;
+  if(tween){
+    const k=Math.min(1,(t-tween.t0)/tween.dur),e=1-Math.pow(1-k,4);   // ease-out quart: fast start, soft landing
+    camera.position.lerpVectors(tween.fp,tween.tp,e);
+    controls.target.lerpVectors(tween.ft,tween.tt,e);
+    curOff.x=tween.fo[0]+(tween.to[0]-tween.fo[0])*e;
+    curOff.y=tween.fo[1]+(tween.to[1]-tween.fo[1])*e;
+    if(tween.shake&&k<1){jx=(Math.random()-.5)*16*(1-k);jy=(Math.random()-.5)*16*(1-k);}
+    if(k>=1)tween=null;
+  }
   controls.update();
+  applyViewOffset(jx,jy);
   updateGlitch(t);
   if(headInfo){headInfo.glassU.uSweep.value=.12+.75-(.5+.5*Math.sin(t*.55))*1.45;}
   if(nodePoints)nodePoints.material.uniforms.uTime.value=t;
@@ -601,16 +889,17 @@ function animate(){
     attr.needsUpdate=true;
   }
   renderer.render(scene,camera);
+  updateArrow();
 }
 animate();
 
-/* ---------- загрузка ---------- */
+/* ---------- loading ---------- */
 function askForFile(){
   return new Promise((resolve,reject)=>{
     msg('');pickEl.style.display='block';
     const take=async f=>{
       if(!f)return;
-      pickEl.style.display='none';msg('ЧТЕНИЕ ФАЙЛА…');
+      pickEl.style.display='none';msg('READING FILE…');
       try{resolve(await parseBuffer(await f.arrayBuffer()));}catch(err){reject(err);}
     };
     fileEl.addEventListener('change',()=>take(fileEl.files[0]));
@@ -619,34 +908,30 @@ function askForFile(){
     addEventListener('drop',e=>{e.preventDefault();pickEl.classList.remove('drag');take(e.dataTransfer.files[0]);});
   });
 }
-function b64ToBuf(b64){
-  const bin=atob(b64),n=bin.length,u=new Uint8Array(n);
-  for(let i=0;i<n;i++)u[i]=bin.charCodeAt(i);
-  return u.buffer;
-}
 const tick=()=>new Promise(r=>setTimeout(r,40));
-
-
 
 (async()=>{
   try{
     window.__started=true;
-    msg('ЗАГРУЗКА ДЕКОДЕРА…');
+    msg('LOADING DECODER…');
     await loadMeshopt();
-    msg('ЗАГРУЗКА МОЗГА…');
+    msg('LOADING BRAIN…');
     const brain=await loadURL(BRAIN_URL);
-    msg('ЗАГРУЗКА ГОЛОВЫ…');
+    msg('LOADING HEAD…');
     let head;
     try{head=await loadURL(HEAD_URL);}catch(e){head=await askForFile();}
-    msg('ОБРАБОТКА МОДЕЛИ…');await tick();
+    msg('PROCESSING MODEL…');await tick();
     setupHead(head);
     setupBrain(brain);
-    nextGlitch=clock.elapsedTime+4;
+    setPose('far');                       // the head starts far away
+    nextGlitch=Infinity;                  // no random flashes until the intro ends
+    setTimeout(()=>{nextGlitch=clock.elapsedTime+8;},0);
     loading.classList.add('hidden');setTimeout(()=>loading.remove(),700);
+    showGate();
   }catch(err){
     console.error('Neural Form load failed:',err);
     loading.classList.add('hidden');
-    errorEl.textContent='НЕ УДАЛОСЬ ЗАГРУЗИТЬ: '+(err&&err.message||err);errorEl.style.display='block';
+    errorEl.textContent='FAILED TO LOAD: '+(err&&err.message||err);errorEl.style.display='block';
   }
 })();
 </script>
