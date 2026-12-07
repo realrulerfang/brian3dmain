@@ -59,7 +59,7 @@
   #tnext.pulse{animation:pulse 1.2s infinite}
   #tskip{border-color:transparent!important;color:rgba(146,207,255,.55)!important}
 
-  #arrow{position:absolute;left:0;top:0;width:150px;height:70px;opacity:0;transition:opacity .35s;pointer-events:none;will-change:transform}
+  #arrow{position:absolute;left:0;top:0;width:250px;height:70px;opacity:0;transition:opacity .35s;pointer-events:none;will-change:transform}
   #arrow.on{opacity:1}
   #arrow svg{display:block;overflow:visible;filter:drop-shadow(0 0 6px rgba(54,170,255,.9));animation:nudge .9s ease-in-out infinite}
   #alabel{position:absolute;left:0;top:52px;font-size:10px;letter-spacing:.25em;color:#9fdcff;white-space:nowrap;text-shadow:0 0 8px rgba(54,170,255,.8)}
@@ -102,10 +102,10 @@
     <div id="tfoot"><button id="tskip">SKIP</button><button id="tnext">NEXT &#9656;</button></div>
   </div>
   <div id="arrow">
-    <svg width="150" height="60" viewBox="0 0 150 60">
+    <svg width="250" height="60" viewBox="0 0 250 60">
       <circle cx="4" cy="46" r="3" fill="#7fd3ff"/>
-      <line x1="4" y1="46" x2="128" y2="25" stroke="#7fd3ff" stroke-width="1.6"/>
-      <polygon points="143,22 124,14 127,31" fill="#9fdcff"/>
+      <line x1="4" y1="46" x2="228" y2="25" stroke="#7fd3ff" stroke-width="1.6"/>
+      <polygon points="243,22 224,14 227,31" fill="#9fdcff"/>
     </svg>
     <div id="alabel">NEURAL CORE</div>
   </div>
@@ -705,7 +705,7 @@ let actx=null,master=null;
 function unlockAudio(){
   if(!actx){
     const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
-    actx=new AC();master=actx.createGain();master.gain.value=.9;master.connect(actx.destination);
+    actx=new AC();master=actx.createGain();master.gain.value=.55;master.connect(actx.destination);
   }
   if(actx.state==='suspended')actx.resume();
 }
@@ -718,10 +718,10 @@ function blip(ch){
   o.type='square';
   o.frequency.setValueAtTime(fr,t);
   o.frequency.exponentialRampToValueAtTime(fr*.9,t+.05);
-  lp.type='lowpass';lp.frequency.value=2600;
+  lp.type='lowpass';lp.frequency.value=1300;lp.Q.value=.3;
   g.gain.setValueAtTime(0,t);
-  g.gain.linearRampToValueAtTime(.08,t+.004);
-  g.gain.exponentialRampToValueAtTime(.001,t+.058);
+  g.gain.linearRampToValueAtTime(.028,t+.008);
+  g.gain.exponentialRampToValueAtTime(.001,t+.05);
   o.connect(lp);lp.connect(g);g.connect(master);
   o.start(t);o.stop(t+.07);
 }
@@ -729,7 +729,7 @@ function uiBlip(){
   if(!actx||actx.state!=='running')return;
   const t=actx.currentTime,o=actx.createOscillator(),g=actx.createGain();
   o.type='square';o.frequency.setValueAtTime(660,t);o.frequency.setValueAtTime(990,t+.05);
-  g.gain.setValueAtTime(.07,t);g.gain.exponentialRampToValueAtTime(.001,t+.14);
+  g.gain.setValueAtTime(.03,t);g.gain.exponentialRampToValueAtTime(.001,t+.12);
   o.connect(g);g.connect(master);o.start(t);o.stop(t+.15);
 }
 function whoosh(){
@@ -789,7 +789,7 @@ function showStep(i){
   arrowEl.classList.toggle('on',!!s.arrow);
   tbody.textContent='';
   let delay=0;
-  if(s.zoom){whoosh();flyTo('near',.85,true);forceGlitch();delay=700;}   // quick, slightly harsh push-in
+  if(s.zoom){flyTo('near',.85,false);forceGlitch();delay=700;}   // quick, slightly harsh push-in
   else if(s.glitch)forceGlitch();
   advTimer=setTimeout(()=>{
     typer=typeText(tbody,s.text,()=>{
@@ -855,7 +855,7 @@ function updateArrow(){
   _r.setFromMatrixColumn(camera.matrixWorld,0);
   _w.addScaledVector(_r,-.2).project(camera);
   const x=(_w.x*.5+.5)*innerWidth,y=(-_w.y*.5+.5)*innerHeight;
-  arrowEl.style.transform='translate('+(x-143).toFixed(1)+'px,'+(y-22).toFixed(1)+'px)';   // arrow tip = (143,22) in its own box
+  arrowEl.style.transform='translate('+(x-243).toFixed(1)+'px,'+(y-22).toFixed(1)+'px)';   // arrow tip = (243,22) in its own box
 }
 
 /* ---------- main loop ---------- */
