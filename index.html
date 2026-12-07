@@ -47,13 +47,13 @@
   #plaque::before{left:-4px;top:-4px;border-right:0;border-bottom:0}
   #plaque::after{right:-4px;bottom:-4px;border-left:0;border-top:0}
 
-  #term{position:absolute;left:4vw;top:50%;transform:translateY(-50%);width:min(430px,36vw);border:1px solid rgba(106,207,255,.3);background:rgba(5,18,52,.62);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);pointer-events:auto;opacity:0;visibility:hidden;transition:opacity .4s,visibility .4s}
+  #term{position:absolute;left:4vw;top:50%;transform:translateY(-50%);width:min(430px,36vw);pointer-events:auto;opacity:0;visibility:hidden;transition:opacity .4s,visibility .4s}
   #term.on{opacity:1;visibility:visible}
-  #thead{display:flex;justify-content:space-between;gap:12px;padding:9px 14px;border-bottom:1px solid rgba(106,207,255,.2);font-size:10px;letter-spacing:.2em;color:rgba(146,207,255,.7)}
+  #thead{display:flex;justify-content:space-between;gap:12px;padding:9px 16px;font-size:10px;letter-spacing:.2em;color:rgba(146,207,255,.7)}
   #thead i{font-style:normal;color:#7fd3ff;animation:blink 1s steps(1) infinite}
   #tbody{min-height:10.5em;padding:14px 16px;font-size:13px;line-height:1.8;letter-spacing:.06em;color:#d4f0ff;text-shadow:0 0 8px rgba(54,170,255,.55);white-space:pre-wrap}
   .cur{display:inline-block;color:#7fd3ff;margin-left:2px;animation:blink .8s steps(1) infinite}
-  #tfoot{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-top:1px solid rgba(106,207,255,.2)}
+  #tfoot{display:flex;justify-content:space-between;align-items:center;padding:10px 16px}
   #intro button{all:unset;cursor:pointer;padding:7px 14px;border:1px solid rgba(106,207,255,.4);color:#9fdcff;letter-spacing:.2em;font-size:11px;text-transform:uppercase}
   #intro button:hover{background:rgba(54,170,255,.22)}
   #tnext.pulse{animation:pulse 1.2s infinite}
@@ -702,35 +702,35 @@ const forceGlitch=()=>{if(!glitchOn)nextGlitch=clock.elapsedTime;};
    SOUND — retro "typing" blips (Buckshot Roulette / old 2D dialogue style)
    ===================================================================== */
 let actx=null,master=null;
+let voice=null,voiceGain=null;
 function unlockAudio(){
   if(!actx){
     const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
-    actx=new AC();master=actx.createGain();master.gain.value=.55;master.connect(actx.destination);
+    actx=new AC();master=actx.createGain();master.gain.value=.5;master.connect(actx.destination);
+    // one continuous voice: a soft triangle wave through a low-pass, only its pitch and volume change.
+    // No new oscillator per letter -> no clicks, no overlapping "mud".
+    voice=actx.createOscillator();voice.type='triangle';voice.frequency.value=260;
+    const lp=actx.createBiquadFilter();lp.type='lowpass';lp.frequency.value=800;lp.Q.value=.2;
+    voiceGain=actx.createGain();voiceGain.gain.value=0;
+    voice.connect(lp);lp.connect(voiceGain);voiceGain.connect(master);voice.start();
   }
   if(actx.state==='suspended')actx.resume();
 }
 function blip(ch){
-  if(!actx||actx.state!=='running')return;
+  if(!actx||actx.state!=='running'||!voice)return;
   const t=actx.currentTime,code=ch.charCodeAt(0);
-  const f=330+((code*53)%11)*38;                                  // each letter gets its own pitch (330–710 Hz)
-  const fr=f*(1+(Math.random()-.5)*.05);
-  const o=actx.createOscillator(),g=actx.createGain(),lp=actx.createBiquadFilter();
-  o.type='square';
-  o.frequency.setValueAtTime(fr,t);
-  o.frequency.exponentialRampToValueAtTime(fr*.9,t+.05);
-  lp.type='lowpass';lp.frequency.value=1300;lp.Q.value=.3;
-  g.gain.setValueAtTime(0,t);
-  g.gain.linearRampToValueAtTime(.028,t+.008);
-  g.gain.exponentialRampToValueAtTime(.001,t+.05);
-  o.connect(lp);lp.connect(g);g.connect(master);
-  o.start(t);o.stop(t+.07);
+  const f=190+((code*53)%11)*20;                                  // low, round pitch: 190-390 Hz, different for each letter
+  voice.frequency.setTargetAtTime(f,t,.003);
+  voiceGain.gain.cancelScheduledValues(t);
+  voiceGain.gain.setTargetAtTime(.22,t,.005);                     // soft attack
+  voiceGain.gain.setTargetAtTime(0,t+.022,.016);                  // smooth fade, solid but short
 }
 function uiBlip(){
   if(!actx||actx.state!=='running')return;
   const t=actx.currentTime,o=actx.createOscillator(),g=actx.createGain();
-  o.type='square';o.frequency.setValueAtTime(660,t);o.frequency.setValueAtTime(990,t+.05);
-  g.gain.setValueAtTime(.03,t);g.gain.exponentialRampToValueAtTime(.001,t+.12);
-  o.connect(g);g.connect(master);o.start(t);o.stop(t+.15);
+  o.type='sine';o.frequency.setValueAtTime(330,t);o.frequency.setValueAtTime(440,t+.06);
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.1,t+.01);g.gain.exponentialRampToValueAtTime(.001,t+.16);
+  o.connect(g);g.connect(master);o.start(t);o.stop(t+.18);
 }
 function whoosh(){
   if(!actx||actx.state!=='running')return;
